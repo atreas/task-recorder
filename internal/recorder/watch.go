@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -97,36 +98,40 @@ func (r *Recorder) guardActed(m agentproto.Guarded, now time.Time) {
 	r.warn(now, "guard", time.Minute, "WSL was almost out of memory", text+".")
 }
 
-// ownerMemory is what one owner uses at a moment.
+// memoryUse is what every owner uses at a moment, by source and owner. A
+// distro that is not connected is missing in it.
+type memoryUse map[string]map[string]ownerMemory
+
 type ownerMemory struct {
 	name string
 	kb   uint64
 }
 
-// memoryByOwner adds up the memory of every owner, on both sides.
-func (r *Recorder) memoryByOwner() map[string]ownerMemory {
-	sums := map[string]ownerMemory{}
+func (r *Recorder) memoryUse() memoryUse {
+	use := memoryUse{}
 	for p := range r.running() {
 		if p.Owner == process.OwnerVM {
 			continue
 		}
-		key := ownerKey(p.Source, &p.Def)
-		m := sums[key]
+		if use[p.Source] == nil {
+			use[p.Source] = map[string]ownerMemory{}
+		}
+		m := use[p.Source][p.Owner]
 		if m.name == "" {
 			m.name, _ = r.names.owner(p.Source, &p.Def)
 		}
 		m.kb += p.Mem
-		sums[key] = m
+		use[p.Source][p.Owner] = m
 	}
-	return sums
+	return use
 }
 
 // topMemory names the n largest owners inside WSL.
 func (r *Recorder) topMemory(n int) string {
 	var list []ownerMemory
-	for key, m := range r.memoryByOwner() {
-		if !strings.HasPrefix(key, history.Windows+keySeparator) {
-			list = append(list, m)
+	for source, owners := range r.memoryUse() {
+		if source != history.Windows {
+			list = slices.AppendSeq(list, maps.Values(owners))
 		}
 	}
 	slices.SortFunc(list, func(a, b ownerMemory) int { return cmp.Compare(b.kb, a.kb) })
@@ -139,28 +144,37 @@ func (r *Recorder) topMemory(n int) string {
 
 // growth remembers who used how much in the last ten minutes.
 type growth []struct {
-	at     time.Time
-	memory map[string]ownerMemory
+	at  time.Time
+	use memoryUse
 }
 
 const growthWindow = 10 * time.Minute
 
+// lowest returns the least memory that an owner has used, given what it uses
+// now.
+func (g growth) lowest(source, owner string, now uint64) uint64 {
+	for _, before := range g {
+		// What a distro used while it was not connected is unknown, not nothing.
+		if owners, connected := before.use[source]; connected {
+			now = min(now, owners[owner].kb)
+		}
+	}
+	return now
+}
+
 // watchGrowth finds owners that use much more memory than a while ago.
 func (r *Recorder) watchGrowth(now time.Time) {
-	const settled = 3 // samples; while programs are still being found, everything grows
-	memory := r.memoryByOwner()
 	for len(r.growth) > 0 && now.Sub(r.growth[0].at) > growthWindow {
 		r.growth = r.growth[1:]
 	}
-	if len(r.growth) >= settled {
-		for key, m := range memory {
-			lowest := m.kb
-			for _, before := range r.growth {
-				lowest = min(lowest, before.memory[key].kb)
-			}
+	use := r.memoryUse()
+	for source, owners := range use {
+		for owner, m := range owners {
+			lowest := r.growth.lowest(source, owner, m.kb)
 			if gigabytes(m.kb-lowest) < r.settings.WarnGrowthGB {
 				continue
 			}
+			key := ownerKey(source, &history.Def{Owner: owner})
 			r.events.grew(now.UnixMilli(), key, m.name, gigabytes(m.kb))
 			if r.settings.WarnGrowth {
 				r.warn(now, "growth "+key, 30*time.Minute, m.name+" grew by "+sizeText(m.kb-lowest),
@@ -169,9 +183,9 @@ func (r *Recorder) watchGrowth(now time.Time) {
 		}
 	}
 	r.growth = append(r.growth, struct {
-		at     time.Time
-		memory map[string]ownerMemory
-	}{now, memory})
+		at  time.Time
+		use memoryUse
+	}{now, use})
 }
 
 // warnings holds when each warning was last given.

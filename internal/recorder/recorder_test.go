@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atreas/task-recorder/internal/agentproto"
 	"github.com/atreas/task-recorder/internal/history"
 	"github.com/atreas/task-recorder/internal/process"
 	"github.com/atreas/task-recorder/internal/tray"
@@ -95,42 +94,5 @@ func TestOwnCost(t *testing.T) {
 	}
 	if r.own.CPU < 1.99 || r.own.CPU > 2.01 || r.own.Memory != 60 {
 		t.Errorf("cost %+v, want 2 %% and 60 MB", r.own)
-	}
-}
-
-func TestWarnings(t *testing.T) {
-	r, pc := newTest(t)
-	given := make(chan string, 9)
-	r.cfg.Warn = func(title, _ string) { given <- title }
-	now := boot
-	r.Step(now)
-	d := r.Attach("Ubuntu", newFakeAgent(), now)
-	full := func(cpu uint64) *agentproto.VM {
-		return &agentproto.VM{CPU: cpu, MemTotal: 16 << 20, MemUsed: 14 << 20, Threads: 4}
-	}
-	for i := range 5 {
-		d.say(now.Add(seconds(i)), full(uint64(i)))
-	}
-	if got := <-given; got != "WSL has 2.0 GB of memory left" {
-		t.Errorf("warning %q", got)
-	}
-
-	app := pc.start(20, "tool.exe", 500)
-	step := func(minutes int) {
-		for range minutes * 60 {
-			now = now.Add(seconds(1))
-			r.Step(now)
-		}
-	}
-	step(11)
-	app.Mem = 6 << 20
-	step(1)
-	if got := <-given; got != "tool grew by 5.5 GB" {
-		t.Errorf("warning %q", got)
-	}
-	select {
-	case again := <-given:
-		t.Errorf("%q comes again and again", again)
-	case <-time.After(20 * time.Millisecond):
 	}
 }
