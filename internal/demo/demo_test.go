@@ -132,8 +132,11 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	t.Run("the past", func(t *testing.T) {
 		var v table
 		const steps, step, memory = 288, 300_000, 1
-		time.Sleep(1500 * time.Millisecond) // the names of containers come later
-		a.call(http.MethodGet, fmt.Sprintf("/api/view?from=%d&step=%d&n=%d", now.UnixMilli()-steps*step, step, steps), nil, &v)
+		for tries := 0; tries < 100 && v.find("shop-db") == nil; tries++ { // the names of containers come later
+			time.Sleep(100 * time.Millisecond)
+			v = table{}
+			a.call(http.MethodGet, fmt.Sprintf("/api/view?from=%d&step=%d&n=%d", now.UnixMilli()-steps*step, step, steps), nil, &v)
+		}
 		for _, name := range []string{"Fix the checkout total", "shop-db", "Photo Studio", "Night Backup", "VS Code", "blog"} {
 			if v.find(name) == nil {
 				t.Errorf("%s is missing", name)

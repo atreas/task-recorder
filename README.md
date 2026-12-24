@@ -2,6 +2,8 @@
 
 **A task manager for Windows that remembers, and that can see inside WSL.**
 
+[![CI](https://github.com/atreas/task-recorder/actions/workflows/ci.yml/badge.svg)](https://github.com/atreas/task-recorder/actions/workflows/ci.yml)
+
 Something made your PC crawl a minute ago, and by the time Task Manager is open it is over. Or it is still going on, and all Task Manager says is `vmmem`. Task Recorder keeps seven days of history for every process on both sides, so you can go back to that moment and see what it was.
 
 ![Looking back at the moment WSL ran out of memory](docs/images/looking-back.png)

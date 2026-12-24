@@ -163,15 +163,16 @@ func TestThisProcess(t *testing.T) {
 	}
 }
 
+// spin keeps one thread busy, so that an idle PC has something to measure.
+func spin(d time.Duration) {
+	for end := time.Now().Add(d); time.Now().Before(end); {
+	}
+}
+
 func TestLoadOfEachThread(t *testing.T) {
 	s := New()
 	s.Sample(time.Now())
-	busyUntil := time.Now().Add(400 * time.Millisecond)
-	go func() {
-		for time.Now().Before(busyUntil) {
-		}
-	}()
-	time.Sleep(420 * time.Millisecond)
+	spin(400 * time.Millisecond)
 	x := s.Sample(time.Now())
 	if len(x.Threads) != runtime.NumCPU() {
 		t.Fatalf("%d threads, want %d: %v", len(x.Threads), runtime.NumCPU(), x.Threads)
@@ -195,7 +196,7 @@ func TestWithoutCounters(t *testing.T) {
 	pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&q)))
 	for name, m := range map[string]cpuMeter{"none can be read": {factor: 1}, "this one is missing": {factor: 1, query: q}} {
 		m.sample()
-		time.Sleep(50 * time.Millisecond)
+		spin(100 * time.Millisecond)
 		if used, threads := m.sample(); used == 0 || threads != nil || m.factor != 1 || m.clock() != 0 {
 			t.Errorf("%s: %d µs, threads %v, factor %v", name, used, threads, m.factor)
 		}
