@@ -68,15 +68,20 @@ func hideListed(s string) string {
 		return s
 	}
 	var out strings.Builder
-	done := 0
-	for _, m := range listed.FindAllStringSubmatchIndex(s, -1) {
-		if start, end := max(m[4], m[6]), max(m[5], m[7]); isSecretFlag(s[m[2]:m[3]]) {
-			out.WriteString(s[done:start] + mask)
-			done = end
+	for {
+		m := listed.FindStringSubmatchIndex(s)
+		if m == nil {
+			return out.String() + s
 		}
+		start, end := max(m[4], m[6]), max(m[5], m[7])
+		if isSecretFlag(s[m[2]:m[3]]) && !strings.HasPrefix(s[start:], "--") {
+			out.WriteString(s[:start] + mask)
+		} else { // what follows this flag may be the next one
+			end = m[3]
+			out.WriteString(s[:end])
+		}
+		s = s[end:]
 	}
-	out.WriteString(s[done:])
-	return out.String()
 }
 
 // hideValues hides what has the name of a secret in a word, or, with all, what

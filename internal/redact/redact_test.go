@@ -53,6 +53,7 @@ func TestCommand(t *testing.T) {
 		{`x "say bearer abc now"`, `x "say bearer *** now"`},
 		{`x "{\"args\":[\"--token\",\"a b\",\"-y\"],\"x\":1}" y`, `x {"args":["--token","***","-y"],"x":1} y`},
 		{`x "['--api-key', 'a b']" y`, `x "['--api-key', '***']" y`},
+		{`x "['-y', '-v', '--api-key', 'a b', '--token', '--pass', 'c']" y`, `x "['-y', '-v', '--api-key', '***', '--token', '--pass', '***']" y`},
 
 		// By the program.
 		{`curl -u me:abc https://x`, `curl -u *** https://x`},                                           // made up, so gitleaks:allow
@@ -131,7 +132,7 @@ func TestNothingOfASecretIsLeft(t *testing.T) {
 		"header":     func(s string) []string { return []string{"curl", "-H", "Authorization: Basic " + s, "last"} },
 		"JSON":       func(s string) []string { return []string{"curl", "-d", `{"client_secret":"` + s} },
 		"list": func(s string) []string {
-			return []string{"tool", `{"args":["--token",` + strconv.Quote(s) + `,"-y"]}`, "last"}
+			return []string{"tool", `{"args":["-v","--token",` + strconv.Quote(s) + `,"-y"]}`, "last"}
 		},
 		"program":  func(s string) []string { return []string{"/usr/bin/curl", "-u", s, "last"} },
 		"attached": func(s string) []string { return []string{"mysql", "-p" + s, "last"} },
