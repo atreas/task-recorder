@@ -18,6 +18,9 @@ var (
 	// Names that only mean a secret in the address of a web page.
 	queryName = regexp.MustCompile(`^(?:code|key|sig|signature)$`)
 
+	// A flag and its value in a list, as in JSON: "--token", "x".
+	listed = regexp.MustCompile(`["'](--?[\w.-]+)["']\s*,\s*(?:"((?:[^"\\]|\\.)*)|'([^']*))`)
+
 	flag = regexp.MustCompile(`^(?:--?|/)([\w.-]+)$`)
 	// A name and the sign between it and its value.
 	assignment = regexp.MustCompile(`[\w.$-]+["']?[=:]`)
@@ -58,6 +61,23 @@ func isSecretFlag(arg string) bool {
 
 // isSign says whether arg stands between a name and its value.
 func isSign(arg string) bool { return arg == "=" || arg == ":" || arg == ":=" }
+
+// hideListed hides the values of secret flags in lists.
+func hideListed(s string) string {
+	if !strings.ContainsAny(s, "\"'") {
+		return s
+	}
+	var out strings.Builder
+	done := 0
+	for _, m := range listed.FindAllStringSubmatchIndex(s, -1) {
+		if start, end := max(m[4], m[6]), max(m[5], m[7]); isSecretFlag(s[m[2]:m[3]]) {
+			out.WriteString(s[done:start] + mask)
+			done = end
+		}
+	}
+	out.WriteString(s[done:])
+	return out.String()
+}
 
 // hideValues hides what has the name of a secret in a word, or, with all, what
 // has any name. open says that the last value may go on after the word.

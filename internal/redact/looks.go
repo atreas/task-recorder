@@ -5,13 +5,21 @@ import (
 	"strings"
 )
 
-// hostFirst matches what follows the :// of a URL without a user, so that any
-// @ comes later: localhost:80/@scope/package.
-var hostFirst = regexp.MustCompile(`^[^/?#@:]*(?::\d*)?[/?#]`)
+var (
+	// What follows the :// of a URL without a user, so that any @ comes later:
+	// localhost:80/@scope/package.
+	hostFirst = regexp.MustCompile(`^[^/?#@:]*(?::\d*)?[/?#]`)
+	// An address without the ://, such as me:x@proxy:3128.
+	bareAddress = regexp.MustCompile(`^((?:[\w-]+=)?)[^\s/:=@]+:[^\s/\\]\S*(@[\w.-]+:\d+(?:[/?]\S*)?)$`)
+)
 
 // hideUserInfo hides the user and password of every URL in s. People put
 // passwords there as they are, so these may hold a / or an @ themselves.
 func hideUserInfo(s string) string {
+	if !strings.Contains(s, "@") {
+		return s
+	}
+	s = bareAddress.ReplaceAllString(s, "$1"+mask+"$2")
 	parts := strings.Split(s, "://")
 	for i, p := range parts[1:] {
 		url, _, _ := cutBlank(p)
@@ -26,13 +34,33 @@ func hideUserInfo(s string) string {
 var tokenPrefixes = []string{
 	"sk-", "sk_", "rk_", "pk_", // OpenAI, Anthropic, Stripe
 	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "gldt-", "glrt-", "glcbt-", "glptt-",
-	"AKIA", "ASIA", "AIza", "ya29.", "GOCSPX-", // Amazon, Google
+	"AIza", "ya29.", "GOCSPX-", // Google
 	"xox", "xapp-", "SG.", "shpat_", "shpca_", "shppa_", "shpss_",
 	"npm_", "pypi-", "dckr_pat_", "hf_", "tskey-", "hvs.", "whsec_", "lin_api_", "pscale_", "sbp_", "tpu_",
 	"eyJ", // a JSON web token
 }
 
 const privateKey = "-----BEGIN "
+
+var (
+	amazonID  = regexp.MustCompile(`A(?:KIA|SIA)[A-Z0-9]{16}`)
+	amazonKey = regexp.MustCompile(`[A-Za-z0-9/+]+`) // of 40 characters
+)
+
+// hideKeyPairs hides the keys of Amazon and of those who speak its protocol.
+// Only the ID beside it tells such a key from the path of a file.
+func hideKeyPairs(s string) string {
+	const length = 40
+	if !amazonID.MatchString(s) {
+		return s
+	}
+	return amazonKey.ReplaceAllStringFunc(amazonID.ReplaceAllString(s, mask), func(run string) string {
+		if len(run) == length {
+			return mask
+		}
+		return run
+	})
+}
 
 // hideTokens hides what is a secret by its looks.
 func hideTokens(s string) string {

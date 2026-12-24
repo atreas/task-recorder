@@ -42,7 +42,7 @@ var wayOf = func(ways map[string]way) map[string]way {
 	}
 	return m
 }(map[string]way{
-	"curl":          after("-*u -u* -*U -U* -*b -b* --user --proxy-user"),
+	"curl":          after("-*u -u* -*U -U* -*b -b* --user --proxy-user --oauth2-bearer"),
 	"http https xh": after("-a -a*"), // HTTPie
 	"mysql mysqladmin mysqldump mysqlimport mysqlcheck mysqlshow mysqlslap": after("-p*"),
 	"mariadb mariadb-admin mariadb-dump mariadb-import":                     after("-p*"),

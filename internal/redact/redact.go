@@ -6,8 +6,9 @@
 //
 //   - by its name: --password x, DB_PASS=x, "Cookie: a=b"
 //   - by the way some programs are given it: curl -u me:x, mysql -px
-//   - by its place in a URL: postgres://me:x@host, ?token=x
+//   - by its place in an address: postgres://me:x@host, ?token=x
 //   - by its looks: ghp_…, or a long random text
+//   - by its company: an Amazon key comes with its ID
 //
 // Whatever is in doubt goes. That costs little, as command lines are only kept
 // to help people recognize a process.
@@ -32,14 +33,14 @@ const (
 // It cannot recognize every secret: a password that is given as a bare word
 // looks like any other argument.
 func Args(args string) string {
-	args = shorten(strings.TrimRight(args, "\x00"), longestLooked)
+	args = hideKeyPairs(shorten(strings.TrimRight(args, "\x00"), longestLooked))
 	clean, _ := hide(strings.Split(args, "\x00"))
 	return Clip(strings.Join(clean, " "), longestKept)
 }
 
 // Command does the same for a command line in one piece, as Windows keeps it.
 func Command(line string) string {
-	clean, _ := hideWithin(shorten(line, longestLooked))
+	clean, _ := hideWithin(hideKeyPairs(shorten(line, longestLooked)))
 	return Clip(clean, longestKept)
 }
 
@@ -104,7 +105,7 @@ func hide(args []string) (clean []string, next bool) {
 // hideIn removes the secrets from one argument, and says whether another one
 // follows it.
 func hideIn(arg string, ways []way) (clean string, next bool) {
-	arg = hideTokens(hideUserInfo(arg))
+	arg = hideTokens(hideUserInfo(hideListed(arg)))
 	for _, w := range ways {
 		switch at := w.secretAt(arg); {
 		case at == len(arg):

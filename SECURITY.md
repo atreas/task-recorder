@@ -10,7 +10,7 @@ Everything lies in `%LOCALAPPDATA%\TaskRecorder`.
 
 | Data | For how long |
 |---|---|
-| Name, path, folder, command line and parent of every process, and what it used | at most seven days |
+| Name, path, folder, command line and parent of every process, and what it used | about seven days |
 | Events, such as a spike and who caused it | eight days |
 | Names of Docker containers and titles of Claude Code sessions, to give groups a name | until eight days after they last ran |
 | Logs of warnings and errors, which can name programs | at most 2 MB each for the recorder and the window |
@@ -20,7 +20,7 @@ The load of each processor thread is only kept in memory, for about a minute.
 
 **Nothing is sent anywhere.** The only connections are to itself on `127.0.0.1`, to the local Docker pipe if Docker runs, and to `wsl.exe`.
 
-Command lines can contain passwords. Before one is stored, [`redact`](internal/redact/redact.go) replaces what follows names such as `--token`, `PASSWORD=` or `Authorization: Bearer`, user names and passwords in URLs, and well-known kinds of keys such as those of GitHub, AWS or Stripe. **It cannot recognize every secret.** A password that is passed as a plain word looks like any other argument, so treat the history as private.
+Command lines can contain passwords. Before one is stored, [`redact`](internal/redact/redact.go) replaces what follows names such as `--token`, `PASSWORD=` or `Authorization: Bearer`, user names and passwords in URLs, and well-known kinds of keys such as those of GitHub or Stripe. **It cannot recognize every secret.** A password that is passed as a plain word looks like any other argument, so treat the history as private.
 
 Of the environment of a process, on both sides, only one variable is used: `CLAUDE_CODE_SESSION_ID`, to group what a session has started. Session titles come from the transcripts in `~/.claude`; nothing else in them is kept.
 
