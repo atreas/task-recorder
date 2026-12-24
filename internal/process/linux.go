@@ -16,6 +16,10 @@ var linuxPrograms = map[string]string{
 	"python": "Python", "python3": "Python", "bun": "Bun", "node": "Node", "dockerd": "Docker engine",
 }
 
+// LinuxProgram gives a readable name to a program of which nothing else is
+// known than what Linux calls it.
+func LinuxProgram(comm string) string { return linuxProgram(comm, "", "") }
+
 // linuxProgram gives a readable name. Node calls its main thread
 // "MainThread", so the command line has to say what it really is.
 func linuxProgram(comm, cmd, exe string) string {

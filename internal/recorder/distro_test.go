@@ -216,10 +216,13 @@ func TestLastWordsOfAnAgent(t *testing.T) {
 	d, _ := attached(t, now)
 	r := d.r
 	d.say(now, linux(20, 1, 100, "chrome"), &agentproto.Usage{PID: 20, Mem: 3 << 20}, machine(1))
-	d.Receive(agentproto.OOM{Name: "chrome", Mem: 3 << 20}, now)
+	d.Receive(agentproto.OOM{Name: "MainThread", Mem: 3 << 20}, now)
 	d.Detach(now)
-	if e := r.events.newest(outOfMem, func(*Event) bool { return true }); len(r.events.list) != 1 || e == nil || e.Name != "Chrome" || e.Value != 3 {
-		t.Errorf("events %+v", r.events.list)
+	if len(r.events.list) != 1 {
+		t.Fatalf("%d events", len(r.events.list))
+	}
+	if e := r.events.list[0]; e.Kind != outOfMem || e.Text != "WSL out of memory, stopped Node" || e.Name != "Chrome" || e.Value != 3 {
+		t.Errorf("event %+v", e)
 	}
 	if len(r.distros) != 0 {
 		t.Error("it is still there")
