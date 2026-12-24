@@ -218,7 +218,7 @@ func TestLastWordsOfAnAgent(t *testing.T) {
 	d.say(now, linux(20, 1, 100, "chrome"), &agentproto.Usage{PID: 20, Mem: 3 << 20}, machine(1))
 	d.Receive(agentproto.OOM{Name: "chrome", Mem: 3 << 20}, now)
 	d.Detach(now)
-	if len(r.events.list) != 1 || r.events.list[0].Kind != outOfMem || r.events.list[0].Name != "Chrome" {
+	if e := r.events.newest(outOfMem, func(*Event) bool { return true }); len(r.events.list) != 1 || e == nil || e.Name != "Chrome" || e.Value != 3 {
 		t.Errorf("events %+v", r.events.list)
 	}
 	if len(r.distros) != 0 {

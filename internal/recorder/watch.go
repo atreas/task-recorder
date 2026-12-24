@@ -105,8 +105,7 @@ func (r *Recorder) watchFree(kb uint64, now time.Time) {
 }
 
 func (r *Recorder) ranOut(m agentproto.OOM, now time.Time) {
-	const mbPerGB = 1024
-	r.events.happened(outOfMem, now.UnixMilli(), float64(m.Mem)/mbPerGB, "WSL out of memory, stopped "+m.Name, r.top(insideWSL(byMem)))
+	r.events.happened(outOfMem, now.UnixMilli(), gigabytes(m.Mem), "WSL out of memory, stopped "+m.Name, r.top(insideWSL(byMem)))
 	r.warn(now, "oom", time.Minute, "WSL ran out of memory", "Linux stopped "+m.Name+". Using the most: "+r.topMemory(3))
 }
 

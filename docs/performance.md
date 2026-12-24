@@ -53,7 +53,7 @@ About a hundred numbers in the list change every second. As WPF `TextBlock`s, ea
 - **Names travel once.** Command lines are long, so the API sends each one the first time only, and again if the name of a row changes.
 - **One counter for the total and every thread.** Windows has the load of the whole processor and of each thread as instances of the same counter, and reading all of them takes hardly longer than reading one. So the last minute of every thread is always there, for 0.05 ms per sample.
 - **New seconds are appended.** The window does not ask for the whole range again; it merges the new second into the table it has.
-- **Long ranges use one-minute copies**, which are about a quarter of the size.
+- **Long ranges use one-minute copies**, which are about a third of the size.
 - **Slower when nobody looks.** Two seconds between samples instead of one.
 
 ## What is left
