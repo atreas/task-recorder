@@ -7,14 +7,15 @@
 - **By owner** groups processes by what started them: an app, a project folder, a Docker container, a Claude Code session. **By program** puts all copies of a program together. **By process** lists them one by one.
 - **Everything, WSL, Windows** at the top left choose the side.
 - Click a column to sort by it.
-- **Just start typing** to filter. The first match is selected as you type.
+- **Just start typing** to filter. The first match is selected as you type. The filter stays when you switch to programs or processes.
+- **Right-click** a row to stop it or to open the folder of its program, and a process to copy its command line.
 
 **On the right** is one graph with four lines: CPU, memory, disk and network. Click one of the four boxes above it to hide or show its line.
 
 - **Nothing selected:** it shows the whole PC, with details below.
 - **An app selected:** it shows only that app, and its processes below. Click a process for its folder, command line, and what started it.
 - The scale always ends at 100%, so that a quiet PC looks quiet. **Zoom graph** fits it to the highest value instead.
-- **Threads**, in the CPU box, shows a small graph for each thread of the processor. These are live only and are not kept in the history.
+- **Threads**, in the CPU box, adds a small graph for each thread of the processor. They always show the last 60 seconds of the whole PC. Older ones are not kept.
 
 ![One app selected](images/app.png)
 
@@ -22,12 +23,19 @@
 |---|---|
 | Letters, Backspace | Change the filter |
 | Up, Down, Page Up, Page Down | Move through the list |
+| Enter, in the list of processes | Show the details of the selected one |
+| Left, Right, Page Up, Page Down, on the graph | Move through time |
+| Menu key, on a row | The same as a right-click |
 | Esc | One step back: clears the filter, then leaves the process, then the app, then returns to now |
 | F5 | Load everything again |
+
+Tab gets you everywhere else. A screen reader is told the numbers too, also those in the graph.
 
 ## Looking back
 
 Choose a range from one minute to seven days, then click or drag on the graph. The list and the details show that moment until you press **Now**.
+
+A long range has fewer points than seconds: one for every four minutes in 24 hours, and one for every half hour in seven days. **Highest** still finds the busiest moment of the whole PC, for CPU, disk and network. For an app it is the highest of these points, so a short spike looks smaller than it was. Choose a shorter range to see its real height.
 
 **Jump to** lists the latest events, and **All events** the rest:
 
@@ -46,7 +54,7 @@ The history is limited to seven days and 500 MB. Every sample is kept while ther
 
 ## Alerts and settings
 
-- **Warn me when WSL has less memory left than** and **when one owner grows by**: a Windows notification, at most every ten and every thirty minutes.
+- **Warn me when WSL has less memory left than** and **when one owner grows by**: a Windows notification, at most every ten minutes for the first, and every thirty for the same owner.
 - **Stop Chrome inside WSL when WSL has less left than**: off at first. When Linux runs out of memory it stops whatever it thinks best, which can be your editor's server. This stops Chrome and Chromium before that, on the assumption that a browser under test is easier to lose. It checks twice a second, and stops **all** of them inside WSL.
 - **Network speed that counts as 100%**: use the speed of your internet connection rather than that of the cable.
 - **Start recording when I sign in to Windows.**
@@ -65,8 +73,9 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 ## When something is wrong
 
 - **"Network per Windows app is off"** at the bottom is normal, see above.
-- **WSL is missing:** the agent starts within 15 seconds after WSL does. If only background services run in a distro, it leaves again after two minutes so that WSL can shut the distro down.
-- **Anything else:** the last lines of `%LOCALAPPDATA%\TaskRecorder\recorder.log` usually say why.
+- **"Nothing is being recorded"** means that the recorder does not run. **Start recording** starts it. If that happens after every restart of the PC, turn on **Start recording when I sign in to Windows**.
+- **WSL is missing:** it appears within 15 seconds after it was started, and a second distro within a minute. If no Windows program, such as a terminal or VS Code, has used a distro for two minutes, the recorder leaves it, even if services still run inside. Otherwise WSL could never shut it down.
+- **Anything else:** the last lines of `recorder.log` in `%LOCALAPPDATA%\TaskRecorder` usually say why. Errors of the window are in `window.log` next to it.
 
 ## Removing it
 

@@ -2,18 +2,21 @@
 
 A monitor that slows the PC down is part of the problem. This is what Task Recorder costs, how that was measured, and which ideas made a difference.
 
-All figures are from one PC: Ryzen 9 5950X (32 threads), Windows 10, about 500 processes in Windows, one busy WSL distro. "One core" means 100% of one of the 32 threads.
+All figures are from one PC: Ryzen 9 5950X (32 threads), Windows 10, about 600 processes in Windows and 230 in WSL. "One core" means 100% of one of the 32 threads.
 
 ## What it costs
 
 | | CPU, of one core | Memory |
 |---|---|---|
 | Recorder, window closed | 0.6% | 60 MB |
-| Recorder, window open | 1.4% | |
-| Agent in WSL, window closed / open | 1.4% / 2.0% | 9 MB |
-| Window, 1 minute | 4.0% | 145 MB |
-| Window, 15 minutes | 3.2% | 135 MB |
-| Window, 24 hours | 2.4% | 118 MB |
+| Recorder, window open | 1.3% | 65 MB |
+| Agent in WSL, window closed / open | 0.3% / 0.5% | 9 MB |
+| Window, 1 minute | 2.6% | 145 MB |
+| Window, 1 minute, with every thread | 3.7% | 155 MB |
+| Window, 15 minutes | 2.0% | 145 MB |
+| Window, 24 hours | 1.1% | 150 MB |
+
+The PC was about 20% busy while this was measured. The same work takes longer on a busy PC, because two threads share a core: at 66%, the window took 4.0% for the last minute instead of 2.6%. With 1,000 processes in WSL instead of 230, the agent goes from 0.3% to 0.4%.
 
 ## How it was measured
 
@@ -29,7 +32,7 @@ The profile of the recorder had one large item. A sample needs the list of all p
 | | Before | After |
 |---|---|---|
 | Machine-wide figures, per sample | 10.6 ms | 0.0006 ms |
-| Recorder with a window open | 2.8% | 1.4% |
+| Recorder with a window open | 2.5% | 1.3% |
 
 ### Moving a picture instead of drawing lines
 
@@ -47,7 +50,8 @@ About a hundred numbers in the list change every second. As WPF `TextBlock`s, ea
 ### Smaller things
 
 - **Only what changed is sent and stored.** The agent keeps `/proc` files open and reports processes that did something, not all of them.
-- **Names travel once.** Command lines are long and rarely change, so the API sends each one the first time only.
+- **Names travel once.** Command lines are long, so the API sends each one the first time only, and again if the name of a row changes.
+- **One counter for the total and every thread.** Windows has the load of the whole processor and of each thread as instances of the same counter, and reading all of them takes hardly longer than reading one. So the last minute of every thread is always there, for 0.05 ms per sample.
 - **New seconds are appended.** The window does not ask for the whole range again; it merges the new second into the table it has.
 - **Long ranges use one-minute copies**, which are about a quarter of the size.
 - **Slower when nobody looks.** Two seconds between samples instead of one.

@@ -34,7 +34,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: .github/workflows/ci.yml # it names the tools
-      - run: go vet -unsafeptr=false ./...
+      - run: go vet ./...
       - run: go test -race ./...
 
   agent:
@@ -51,10 +51,14 @@ jobs:
           cache-dependency-path: .github/workflows/ci.yml # it names the tools
       - name: Formatting
         run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
-      - run: go vet ./cmd/wsl-agent ./internal/agentproto ./internal/history ./internal/redact ./internal/session ./internal/process
-      - run: go test -race ./cmd/wsl-agent ./internal/agentproto ./internal/history ./internal/redact ./internal/session ./internal/process
-      - name: Fuzz the history reader
-        run: go test -run '^$' -fuzz FuzzReadSegment -fuzztime 30s ./internal/history
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Fuzz what reads files and messages, and what hides secrets
+        run: |
+          fuzz() { go test -run '^$' -fuzz "$1" -fuzztime 20s -fuzzminimizetime 1s "$2"; }
+          fuzz FuzzReadSegment ./internal/history
+          fuzz FuzzParse ./internal/agentproto
+          fuzz FuzzCommand ./internal/redact
 
   window:
     name: Window (Windows)
@@ -97,11 +101,11 @@ jobs:
       - name: Mistakes
         run: |
           GOOS=windows staticcheck ./...
-          staticcheck ./cmd/wsl-agent
+          staticcheck ./...
       - name: Known vulnerabilities
         run: |
           GOOS=windows govulncheck ./...
-          govulncheck ./cmd/wsl-agent
+          govulncheck ./...
       # Left out, because they flag what this program is for:
       #   G103  unsafe: how Go calls the Windows API
       #   G104  unchecked errors: staticcheck and review cover the ones that matter

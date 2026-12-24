@@ -15,7 +15,7 @@ Something made your PC crawl a minute ago, and by the time Task Manager is open 
 - **Says whose they are.** Processes are grouped by what started them: an app, a project folder, a Docker container, a Claude Code session with its title. "Node.js, 14 times" becomes three projects you know.
 - **Adds up.** What no process accounts for, such as the kernel, the file cache and memory that WSL holds without using it, has rows of its own instead of going missing.
 - **Can step in.** It warns you before WSL runs out of memory. If you turn it on, it also stops test browsers inside WSL before Linux picks a victim itself.
-- **Stays out of the way.** With the window closed it takes about 0.6% of one core and 60 MB of memory. [How it was measured](docs/performance.md).
+- **Stays out of the way.** With the window closed, everything together takes about 1% of one core and 70 MB of memory. [How it was measured](docs/performance.md).
 
 | Everything, live | Each thread |
 |---|---|
@@ -72,6 +72,7 @@ The recorder takes a sample every two seconds, or every second while the window 
 - Network use per process is measured for TCP inside WSL. For Windows apps it needs the administrator helper. The totals for the whole PC include everything either way.
 - A program that starts and ends between two samples is counted in the totals, but it has no name.
 - The history says which process used something, not why. It is not a profiler.
+- Stopping a program inside WSL needs a WSL kernel from version 5.3 on. If yours is older, `wsl --update` brings a new one.
 - WSL 1 and ARM are not supported.
 
 ## Contributing

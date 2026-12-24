@@ -4,7 +4,7 @@ The history is a folder of small files, `%LOCALAPPDATA%\TaskRecorder\history`. T
 
 ## Files
 
-One *segment* holds up to an hour of one *source*: `win` for Windows, or the name of a WSL distro.
+One *segment* holds up to an hour of one *source*: `@win` for Windows, or the name of a WSL distro, which cannot have an `@`.
 
 | Name | What it is |
 |---|---|
@@ -13,7 +13,7 @@ One *segment* holds up to an hour of one *source*: `win` for Windows, or the nam
 | `<source>_<start>_<end>.min.gz` | the same time, one tick per minute |
 | `*.tmp` | half-written; removed at the next start |
 
-Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash. Files older than seven days are deleted. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`.
+Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash, and only then is the live file removed. For a moment all three can be there, so a reader takes one form of each segment. Files older than seven days are deleted. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`.
 
 ## Records
 
@@ -35,7 +35,7 @@ D  index  PID  parentPID  start(ms)
    name  program  command  folder  ownerKey  ownerName  chain  executable
 ```
 
-The same index can be defined again when something about the process changed, such as its owner. The oldest files have no `executable`.
+The same index can be defined again when something about the process changed, such as its owner.
 
 ### Tick
 
@@ -57,10 +57,10 @@ Entries are sorted by index, so the distances are small and most of them fit int
 
 | Source | In this order |
 |---|---|
-| `win` | CPU µs, memory KB, disk bytes, network bytes, installed memory KB, processor threads, disk busy in 1/100 % |
+| `@win` | CPU µs, memory KB, disk bytes, network bytes, installed memory KB, processor threads, busy time of the busiest disk in 1/100 % |
 | distro | CPU µs, memory KB, disk bytes, network bytes, memory of the VM KB, its threads, swap KB, size of the swap KB, swap traffic in bytes |
 
-In the one-minute copy of `win`, the highest second of the first four stands behind the first six, and disk busy comes last. The oldest files of `win` have no disk busy.
+These are for the whole PC, and for the whole virtual machine. All distros share one, so only one of them writes its totals, and the ticks of the others have none. In the one-minute copy of `@win`, the highest rate of the first four follows after the seven totals.
 
 ## Why not SQLite?
 

@@ -6,17 +6,23 @@ Please use **Security > Report a vulnerability** on GitHub rather than a public 
 
 ## What it sees and keeps
 
-| Data | Where it goes |
+Everything lies in `%LOCALAPPDATA%\TaskRecorder`.
+
+| Data | For how long |
 |---|---|
-| Name, path, folder, command line and parent of every process, and what it used | `%LOCALAPPDATA%\TaskRecorder\history`, for at most seven days |
-| Names of Docker containers, titles of Claude Code sessions | the same folder, for eight days, to give groups a name |
-| Your settings, and a log of warnings and errors | the same folder |
+| Name, path, folder, command line and parent of every process, and what it used | at most seven days |
+| Events, such as a spike and who caused it | eight days |
+| Names of Docker containers and titles of Claude Code sessions, to give groups a name | until eight days after they last ran |
+| Logs of warnings and errors, which can name programs | at most 2 MB each for the recorder and the window |
+| Your settings | until you delete them |
+
+The load of each processor thread is only kept in memory, for about a minute.
 
 **Nothing is sent anywhere.** The only connections are to itself on `127.0.0.1`, to the local Docker pipe if Docker runs, and to `wsl.exe`.
 
 Command lines can contain passwords. Before one is stored, [`redact`](internal/redact/redact.go) replaces what follows names such as `--token`, `PASSWORD=` or `Authorization: Bearer`, user names and passwords in URLs, and well-known kinds of keys such as those of GitHub, AWS or Stripe. **It cannot recognize every secret.** A password that is passed as a plain word looks like any other argument, so treat the history as private.
 
-Of the environment of a process inside WSL, only one variable is used: `CLAUDE_CODE_SESSION_ID`, to group what a session has started. Session titles come from the transcripts in `~/.claude`; nothing else in them is kept.
+Of the environment of a process, on both sides, only one variable is used: `CLAUDE_CODE_SESSION_ID`, to group what a session has started. Session titles come from the transcripts in `~/.claude`; nothing else in them is kept.
 
 ## Rights
 
@@ -44,8 +50,7 @@ The window talks to the recorder on `127.0.0.1`. Because command lines are priva
 
 - **Programs that run as you.** They can read the history and the key, just as they can read your other files and list your processes themselves.
 - **Administrators** of the PC.
-- **A folder others can read.** With `--dir` you can keep the history elsewhere; its permissions are then up to you.
 
 ## How this is checked
 
-Each change runs `staticcheck`, `govulncheck`, `gosec` and the .NET analyzers, and searches all commits for secrets. The readers of the history and of the agent's messages are fuzz-tested. The recorder has no third-party dependencies. Actions in the build are pinned to exact commits, and the packages used to compile and test the window are locked by hash.
+Each change runs `staticcheck`, `govulncheck`, `gosec` and the .NET analyzers, and searches all commits for secrets. The readers of the history and of the agent's messages are fuzz-tested, and so is the code that hides secrets. The recorder has no third-party dependencies. Actions in the build are pinned to exact commits, and the packages used to compile and test the window are locked by hash.

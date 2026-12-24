@@ -20,10 +20,11 @@ The demo runs next to an installed Task Recorder without touching its history. U
 
 | | |
 |---|---|
-| `go test ./...` | the recorder, on Windows; includes an end-to-end run of the demo |
-| `go test ./cmd/wsl-agent` | the agent, on Linux or in WSL |
+| `go test ./...` | on Windows the recorder, with an end-to-end run of the demo; on Linux or in WSL the agent |
 | `dotnet test window/TaskRecorder.Tests` | the window |
 | `go test -fuzz FuzzReadSegment ./internal/history` | the history reader against damaged files |
+| `go test -fuzz FuzzParse ./internal/agentproto` | the messages of the agent |
+| `go test -fuzz FuzzCommand ./internal/redact` | hiding secrets in command lines |
 
 The tests of the agent and of stopping processes only stop processes that they started themselves. Please keep it that way.
 
