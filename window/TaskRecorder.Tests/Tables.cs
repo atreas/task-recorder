@@ -37,7 +37,7 @@ internal static class Tables
         string nothing = List([.. cpu.Select(_ => -1f)]);
         return Read<UsageTable>(
             $$"""
-            {{{Span(from, step, cpu)}},"cpus":8,"ram":16000,"netTop":100000,
+            {{{Span(from, step, cpu)}},"threads":8,"memory":16000,"netFull":100000,
              "win":[{{values}},{{memory}},{{nothing}},{{nothing}}],"wsl":[{{nothing}},{{nothing}},{{nothing}},{{nothing}}],
              "peak":[{{values}},{{memory}},{{nothing}},{{nothing}}],"cache":{{nothing}},"swap":{{nothing}},"busy":{{nothing}},
              "groups":[{{string.Join(",", rows)}}]}
@@ -47,7 +47,7 @@ internal static class Tables
 
     /// <summary>A row for <see cref="WithRows"/>.</summary>
     public static string Row(string key, string? name, float[] cpu, float memory = 1000, string side = Group.Windows) =>
-        $$"""{"k":"{{key}}",{{Known(name, side)}}"v":[{{List([.. cpu.Select(c => Math.Max(0, c))])}},{{Memory(cpu, memory)}},{{Metrics}}]}""";
+        $$"""{"key":"{{key}}",{{Known(name, side)}}"values":[{{List([.. cpu.Select(c => Math.Max(0, c))])}},{{Memory(cpu, memory)}},{{Metrics}}]}""";
 
     public static UsageTable Tick(long end, float cpu, string key = Anna, string? name = null) => Table(end - 1000, 1000, [cpu], key, name);
 
@@ -55,7 +55,7 @@ internal static class Tables
     public static MemberTable Members(long from, long step, float[] cpu, params string[] names) =>
         Read<MemberTable>(
             $$"""
-            {{{Span(from, step, cpu)}},"total":{{names.Length}},"procs":[{{string.Join(
+            {{{Span(from, step, cpu)}},"total":{{names.Length}},"processes":[{{string.Join(
                 ",",
                 names.Select((name, i) => Process(name, i + 1, cpu))
             )}}]}
@@ -66,8 +66,8 @@ internal static class Tables
     public static string KeyOf(int pid) => $"@win|{pid}|1";
 
     private static string Process(string name, int pid, float[] cpu) => $$"""
-        {"k":"{{KeyOf(pid)}}",{{Known(name, Group.Windows)}}"pid":{{pid}},"start":1,"cmd":"{{name}} --run","live":true,
-         "v":[{{List([.. cpu.Select(c => Math.Max(0, c))])}},{{Memory(cpu)}},{{Metrics}}]}
+        {"key":"{{KeyOf(pid)}}",{{Known(name, Group.Windows)}}"pid":{{pid}},"start":1,"command":"{{name}} --run","live":true,
+         "values":[{{List([.. cpu.Select(c => Math.Max(0, c))])}},{{Memory(cpu)}},{{Metrics}}]}
         """;
 
     private static string Known(string? name, string side) => name == null ? "" : $"\"name\":\"{name}\",\"side\":\"{side}\",";
@@ -75,7 +75,7 @@ internal static class Tables
     private static string Span(long from, long step, float[] cpu)
     {
         int newest = Array.FindLastIndex(cpu, c => c >= 0);
-        return $"\"from\":{from},\"step\":{step},\"n\":{cpu.Length},\"last\":{(newest < 0 ? 0 : from + step * (newest + 1))}";
+        return $"\"from\":{from},\"step\":{step},\"steps\":{cpu.Length},\"last\":{(newest < 0 ? 0 : from + step * (newest + 1))}";
     }
 
     private static string Memory(float[] cpu, float memory = 1000) => List([.. cpu.Select(c => c < 0 ? -1f : memory)]);

@@ -38,8 +38,9 @@ func Running() ([]string, error) {
 	c.Env = append(os.Environ(), "WSL_UTF8=0") // or a setting of this person could change the encoding
 	c.WaitDelay = time.Second
 	out, err := c.Output()
-	if err != nil {
-		return nil, err // also if none is running
+	// If none is running, it says so and fails.
+	if _, answered := errors.AsType[*exec.ExitError](err); err != nil && (!answered || ctx.Err() != nil) {
+		return nil, err
 	}
 	return names(winapi.FromUTF16(out)), nil
 }

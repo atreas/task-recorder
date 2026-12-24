@@ -91,7 +91,8 @@ func onlyWithKey(host, key string, next http.Handler) http.Handler {
 
 func (r *Recorder) routes() http.Handler {
 	m := http.NewServeMux()
-	m.HandleFunc("GET /api/view", r.serveView)
+	m.HandleFunc("GET /api/table", r.serveTable)
+	m.HandleFunc("GET /api/members", r.serveMembers)
 	m.HandleFunc("GET /api/live", r.serveLive)
 	m.HandleFunc("GET /api/threads", r.serveThreads)
 	m.HandleFunc("GET /api/status", r.serveStatus)
@@ -119,35 +120,37 @@ func accept(w http.ResponseWriter, q *http.Request, v any) bool {
 	return true
 }
 
-// parseSpan reads the time a view is asked for and refuses what would take too
-// much memory.
-func parseSpan(q *http.Request) (s span, ok bool) {
+// acceptSpan reads the time that is asked for, or answers that it would take
+// too much memory.
+func acceptSpan(w http.ResponseWriter, q *http.Request) (s span, ok bool) {
 	const day = 86_400_000
 	from, err1 := strconv.ParseInt(q.FormValue("from"), 10, 64)
 	step, err2 := strconv.ParseInt(q.FormValue("step"), 10, 64)
-	steps, err3 := strconv.Atoi(q.FormValue("n"))
+	steps, err3 := strconv.Atoi(q.FormValue("steps"))
 	ok = errors.Join(err1, err2, err3) == nil && from > 0 && step >= 1000 && step <= day && steps > 0 && steps <= 1000
+	if !ok {
+		http.Error(w, "bad range", http.StatusBadRequest)
+	}
 	return span{from, step, steps}, ok
 }
 
-func (r *Recorder) serveView(w http.ResponseWriter, q *http.Request) {
-	s, ok := parseSpan(q)
-	if !ok {
-		http.Error(w, "bad range", http.StatusBadRequest)
-		return
+func (r *Recorder) serveTable(w http.ResponseWriter, q *http.Request) {
+	if s, ok := acceptSpan(w, q); ok {
+		reply(w, r.view(s, mode(q.FormValue("mode"))))
 	}
-	m := mode(q.FormValue("mode"))
-	if group := q.FormValue("key"); group != "" {
-		reply(w, r.members(s, m, group))
-		return
+}
+
+func (r *Recorder) serveMembers(w http.ResponseWriter, q *http.Request) {
+	if s, ok := acceptSpan(w, q); ok {
+		reply(w, r.members(s, mode(q.FormValue("mode")), q.FormValue("group")))
 	}
-	reply(w, r.view(s, m))
 }
 
 func (r *Recorder) serveLive(w http.ResponseWriter, q *http.Request) {
 	after, _ := strconv.ParseInt(q.FormValue("after"), 10, 64) // 0 is any
 	x, err := r.live(q.Context(), liveRequest{
-		after: after, mode: mode(q.FormValue("mode")), group: q.FormValue("key"), process: q.FormValue("proc"), threads: q.FormValue("threads") != "",
+		after: after, mode: mode(q.FormValue("mode")),
+		group: q.FormValue("group"), process: q.FormValue("process"), threads: q.FormValue("threads") != "",
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusGatewayTimeout)
@@ -167,9 +170,8 @@ func (r *Recorder) serveThreads(w http.ResponseWriter, _ *http.Request) {
 
 // status is everything the window shows besides the table and the graph.
 type status struct {
-	Now       int64    `json:"now"`
-	Distros   []string `json:"agents"`
-	VMUp      bool     `json:"wslUp"`
+	Distros   []string `json:"distros"` // whose agent reports
+	WSLUp     bool     `json:"wslUp"`
 	Events    []Event  `json:"events"`
 	Settings  Settings `json:"settings"`
 	Autostart bool     `json:"autostart"`
@@ -179,11 +181,10 @@ type status struct {
 }
 
 func (r *Recorder) serveStatus(w http.ResponseWriter, _ *http.Request) {
-	now := time.Now()
-	s := status{Now: now.UnixMilli(), Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On()}
+	s := status{Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On()}
 	s.Bytes, s.Oldest = r.store.Usage()
 	r.mu.Lock()
-	s.VMUp, s.Settings, s.Traced = r.vmUp, r.settings, r.cfg.TraceNetwork == nil || now.Before(r.tracedUntil)
+	s.WSLUp, s.Settings, s.Traced = r.vmUp, r.settings, r.cfg.TraceNetwork == nil || time.Now().Before(r.tracedUntil)
 	for name := range r.distros {
 		s.Distros = append(s.Distros, name)
 	}

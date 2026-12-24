@@ -41,7 +41,7 @@ func (f *fakePC) Sample(time.Time) *winsample.Sample {
 }
 
 func (f *fakePC) Procs() map[uint32]*process.Proc    { return f.procs }
-func (f *fakePC) Machine() (m winsample.Machine)     { return m }
+func (f *fakePC) Machine() winsample.Machine         { return winsample.Machine{Installed: 64 << 10} }
 func (f *fakePC) CPUFactor() float64                 { return 1 }
 func (f *fakePC) AddNetwork(bytes map[uint32]uint64) { f.network = bytes }
 

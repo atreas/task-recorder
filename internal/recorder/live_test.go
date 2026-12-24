@@ -34,10 +34,10 @@ func TestLiveIsQuickFromTheStart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if x.View.Last <= after || len(x.View.Win[history.CPU].values) != 1 {
-				t.Errorf("tick %d came after %d", x.View.Last, after)
+			if x.Table.Last <= after || len(x.Table.Win[history.CPU].values) != 1 {
+				t.Errorf("tick %d came after %d", x.Table.Last, after)
 			}
-			after = x.View.Last
+			after = x.Table.Last
 		}
 		if took := time.Since(opened); took > 4*lively {
 			t.Errorf("five ticks took %v", took)
@@ -75,7 +75,7 @@ func TestLiveGoesOnWhenTheClockIsSetBack(t *testing.T) {
 	r.Step(boot.Add(seconds(1)))
 	r.Step(boot.Add(-time.Hour))
 	x, err := r.live(t.Context(), liveRequest{after: boot.Add(seconds(1)).UnixMilli()})
-	if err != nil || x.View.Last != boot.Add(-time.Hour).UnixMilli() {
+	if err != nil || x.Table.Last != boot.Add(-time.Hour).UnixMilli() {
 		t.Errorf("answer %+v, %v", x, err)
 	}
 }
@@ -164,7 +164,7 @@ func TestDescribe(t *testing.T) {
 	child.Parent = p
 	r.Step(boot)
 	x := r.describe(processKey(p.Source, &p.Def))
-	if x == nil || x.CPU != 7 || x.IO != 3 || x.Threads != 5 || x.Children != 1 || x.Parent != parent.Program+" (PID 20)" {
+	if x == nil || x.CPU != 7 || x.Moved != 3 || x.Threads != 5 || x.Children != 1 || x.Parent != parent.Program+" (PID 20)" {
 		t.Errorf("%+v", x)
 	}
 	if x := r.describe("@win|9|9"); x != nil {

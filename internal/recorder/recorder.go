@@ -65,7 +65,9 @@ type Config struct {
 }
 
 // Recorder is the running program. One mutex guards all state that changes
-// with every sample; nothing that can block for long is done while holding it.
+// with every sample. The only files that are used while holding it are on local
+// drives: the history, and what new processes run and where. Whatever can take
+// longer has a goroutine of its own.
 type Recorder struct {
 	cfg   Config
 	store *history.Store
@@ -89,11 +91,12 @@ type Recorder struct {
 	names    names
 	events   eventLog
 	warnings warnings
+	shortage int // of memory in WSL: how many warnings it was worth; see watchFree
 	growth   growth
 	own      cost
 	distros  map[string]*Distro
 	primary  string            // the distro that reports for the whole VM
-	left     map[string]uint64 // which instance of an idle distro the agent has left; see Distro.idle
+	left     map[string]uint64 // the StartID of init in the idle distros that the agent has left; see Distro.idle
 
 	fast        bool
 	liveUntil   time.Time // a window is open until then
@@ -111,10 +114,10 @@ func New(cfg Config) (*Recorder, error) {
 		cfg: cfg, store: store,
 		wake: make(chan struct{}, 1), sampled: make(chan struct{}),
 		saved: map[string]savedState{}, seen: newSeen(),
-		settings: DefaultSettings(), names: newNames(), events: newEventLog(),
+		settings: DefaultSettings(float64(cfg.Windows.Machine().Installed) / 1024), names: newNames(), events: newEventLog(),
 		warnings: warnings{}, distros: map[string]*Distro{}, left: map[string]uint64{},
 	}
-	r.restore(time.Now())
+	r.restore()
 	return r, nil
 }
 
@@ -196,7 +199,7 @@ func (r *Recorder) round(now time.Time) {
 	for p := range r.running() {
 		r.names.stillThere(p, now)
 	}
-	r.forget(now)
+	r.forget()
 	r.nameContainers()
 	for _, d := range r.distros {
 		if now.Sub(d.heard) > stuck {
@@ -303,8 +306,8 @@ func (r *Recorder) running() iter.Seq2[*process.Proc, int64] {
 // cost is what this program itself uses: the recorder, its agents and the
 // window.
 type cost struct {
-	CPU    float64 `json:"cpu"` // % of one thread, averaged over some seconds
-	Memory uint64  `json:"mb"`
+	CPU    float64 `json:"cpu"`    // % of one thread, averaged over some seconds
+	Memory uint64  `json:"memory"` // MB
 }
 
 func (r *Recorder) countOwn() {

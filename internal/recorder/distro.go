@@ -4,9 +4,11 @@ package recorder
 
 import (
 	"fmt"
+	"hash/crc32"
 	"io"
 	"log"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +30,8 @@ type Distro struct {
 	r        *Recorder
 	name     string
 	commands Commands
-	waiting  []any // messages whose frame is not complete yet; see Receive
+	waiting  []any  // messages whose frame is not complete yet; see Receive
+	boot     uint32 // tells one run of the virtual machine from another
 
 	// The rest is guarded by r.mu.
 
@@ -94,6 +97,8 @@ func (d *Distro) takeIn(now time.Time) {
 	r := d.r
 	for _, message := range d.waiting {
 		switch m := message.(type) {
+		case agentproto.Boot:
+			d.boot = crc32.ChecksumIEEE([]byte(m.ID))
 		case *agentproto.Usage:
 			d.usage(m)
 		case *agentproto.Process:
@@ -148,7 +153,7 @@ func (d *Distro) process(m *agentproto.Process) {
 			d.gone = append(d.gone, p)
 		}
 		p = &process.Proc{Source: d.name, StartKey: m.Start}
-		p.PID = pid
+		p.PID, p.StartID = pid, uint64(d.boot)<<32|m.Start&math.MaxUint32
 		d.procs[pid] = p
 	}
 	before := p.Def
@@ -248,16 +253,18 @@ func relayOf(pid uint32) string { return fmt.Sprintf("%s%d)", relayPrefix, pid) 
 // idle says whether the agent should leave.
 func (d *Distro) idle(now time.Time) bool {
 	const patience = 2 * time.Minute
-	r := d.r
-	init := d.procs[1]
-	if d.held() || init == nil || r.left[d.name] == init.StartKey { // it went on without the agent
+	left, init := d.r.left, d.procs[1]
+	switch {
+	case d.held():
+		delete(left, d.name)
 		d.inUse = now
+	case init == nil, left[d.name] == init.StartID: // it went on without the agent, so something else needs it
+		d.inUse = now
+	case now.Sub(d.inUse) >= patience:
+		left[d.name] = init.StartID
+		return true
 	}
-	if now.Sub(d.inUse) < patience {
-		return false
-	}
-	r.left[d.name] = init.StartKey
-	return true
+	return false
 }
 
 // held says whether anyone but an agent holds on to the distro. If that cannot

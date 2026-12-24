@@ -5,6 +5,7 @@ package recorder
 import (
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"time"
@@ -24,8 +25,7 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 		distro string
 		wait   time.Duration
 	}
-	notBefore := map[string]time.Time{}
-	running := map[string]bool{}
+	v := visits{under: map[string]bool{}, notBefore: map[string]time.Time{}}
 	ends := make(chan ended)
 	timer := time.NewTimer(0)
 	for {
@@ -33,17 +33,19 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case e := <-ends:
-			delete(running, e.distro)
-			notBefore[e.distro] = time.Now().Add(e.wait)
+			delete(v.under, e.distro)
+			v.notBefore[e.distro] = time.Now().Add(e.wait)
 			timer.Reset(min(e.wait, alone))
 			continue
 		case <-timer.C:
 		}
-		for _, name := range r.runningDistros() {
-			if running[name] || time.Now().Before(notBefore[name]) {
-				continue
-			}
-			running[name] = true
+		running, err := r.runningDistros()
+		if err != nil {
+			logError("list of distros", err)
+			timer.Reset(attached)
+			continue
+		}
+		for _, name := range v.begin(running, time.Now()) {
 			go func() {
 				wait := r.record(name)
 				select {
@@ -52,7 +54,7 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 				}
 			}()
 		}
-		if len(running) > 0 {
+		if len(v.under) > 0 {
 			timer.Reset(attached)
 		} else {
 			timer.Reset(alone)
@@ -60,15 +62,34 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 	}
 }
 
-func (r *Recorder) runningDistros() []string {
+// visits are the stays of an agent in a distro.
+type visits struct {
+	under     map[string]bool      // the ones that go on, by distro
+	notBefore map[string]time.Time // when the next one may begin
+}
+
+// begin returns the distros that an agent should go to now.
+func (v *visits) begin(running []string, now time.Time) (names []string) {
+	// The wait is over for those that have stopped: if they run again, it is
+	// because someone wants to use them.
+	maps.DeleteFunc(v.notBefore, func(name string, _ time.Time) bool { return !slices.Contains(running, name) })
+	for _, name := range running {
+		if !v.under[name] && !now.Before(v.notBefore[name]) {
+			v.under[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (r *Recorder) runningDistros() ([]string, error) {
 	r.mu.Lock()
 	up := r.vmUp
 	r.mu.Unlock()
 	if !up {
-		return nil
+		return nil, nil
 	}
-	distros, _ := wsl.Running() // it also fails if none is
-	return distros
+	return wsl.Running()
 }
 
 // record runs the agent in a distro until it ends, and returns how long to

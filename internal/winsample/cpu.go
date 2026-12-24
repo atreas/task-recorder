@@ -23,6 +23,9 @@ var (
 	pdhCollect    = pdh.NewProc("PdhCollectQueryData")
 	pdhValue      = pdh.NewProc("PdhGetFormattedCounterValue")
 	pdhValueArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
+
+	systemTimes      = winapi.Kernel32.NewProc("GetSystemTimes")
+	activeProcessors = winapi.Kernel32.NewProc("GetActiveProcessorCount")
 )
 
 const (
@@ -58,6 +61,15 @@ func (c counter) value() (v float64, ok bool) {
 	return out.value, r == 0 && out.status <= lastValidStatus
 }
 
+// processorThreads returns how many threads the processors have. Unlike
+// runtime.NumCPU it counts those that this process does not use, for example
+// because Windows has put them into another group, as it does above 64.
+func processorThreads() int {
+	const allGroups = 0xffff
+	n, _, _ := activeProcessors.Call(allGroups)
+	return max(1, int(n))
+}
+
 // cpuMeter measures the processor as Task Manager does: not as plain busy
 // time, but counting a core that runs above its base clock for more, and one
 // that is slowed down for less. Windows does not offer that figure for
@@ -82,9 +94,9 @@ func newCPUMeter() cpuMeter {
 	return m
 }
 
-// sample returns the CPU time used since the last call in adjusted µs, and the
-// load of each thread in percent, or nil if that is not known.
-func (m *cpuMeter) sample() (used uint64, threads []int) {
+// sample returns how much of the processor was used since the last call, from
+// 0 to 1, and the load of each thread in percent, or nil if that is not known.
+func (m *cpuMeter) sample() (used float64, threads []int) {
 	var idle, kernel, user uint64 // 100 ns; kernel includes idle
 	systemTimes.Call(uintptr(unsafe.Pointer(&idle)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user)))
 	utility := 0.0
@@ -96,10 +108,12 @@ func (m *cpuMeter) sample() (used uint64, threads []int) {
 	all, busy := (kernel+user)/hundredNs, (kernel+user-idle)/hundredNs
 	sinceAll, sinceBusy := all-min(all, m.lastAll), busy-min(busy, m.lastBusy)
 	if m.lastAll != 0 && sinceAll > 0 {
-		m.factor = factor(utility/100, float64(sinceBusy)/float64(sinceAll), m.factor)
+		share := float64(sinceBusy) / float64(sinceAll)
+		m.factor = factor(utility/100, share, m.factor)
+		used = min(1, share*m.factor)
 	}
 	m.lastAll, m.lastBusy = all, busy
-	return m.adjust(sinceBusy), threads
+	return used, threads
 }
 
 func (m *cpuMeter) adjust(us uint64) uint64 { return uint64(float64(us) * m.factor) }
@@ -112,13 +126,6 @@ func factor(utility, share, last float64) float64 {
 		return min(last, 1/max(share, 0.01))
 	}
 	return min(max(utility/share, 0.2), 3, 1/share)
-}
-
-// atMost keeps CPU time within what the machine can do in ms. Busy time and the
-// length of a sample come from two clocks that can be 16 ms apart, so a busy PC
-// would otherwise reach 101 %.
-func atMost(us uint64, ms int64, threads int) uint64 {
-	return min(us, uint64(ms)*1000*uint64(threads))
 }
 
 // clock is the average speed of all cores in MHz, or 0.

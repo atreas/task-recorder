@@ -11,6 +11,19 @@ import (
 	"github.com/atreas/task-recorder/internal/process"
 )
 
+// A PC with little memory must not be warned all the time.
+func TestDefaultsFitThePC(t *testing.T) {
+	for installed, want := range map[float64][2]float64{63.9: {4, 1.5}, 128: {4, 1.5}, 31.8: {2, .75}, 15.9: {1, .5}, 7.9: {.5, .5}, 0: {.5, .5}} {
+		s := DefaultSettings(installed)
+		if s.WarnFreeGB != want[0] || s.GuardGB != want[1] {
+			t.Errorf("%v GB: a warning at %v and the guard at %v, want %v", installed, s.WarnFreeGB, s.GuardGB, want)
+		}
+		if err := s.check(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestSettingsStayWithinLimits(t *testing.T) {
 	s := Settings{WarnFreeGB: -4, GuardGB: 900, NetMbps: 0, WarnGrowthGB: 3}.limited()
 	if s.WarnFreeGB != .5 || s.GuardGB != 16 || s.NetMbps != 1 || s.WarnGrowthGB != 3 {
@@ -30,7 +43,7 @@ func TestEverythingSurvivesARestart(t *testing.T) {
 	r.names.session("abc", now).Name = "A title"
 	r.names.containers["0123"] = &label{Name: "shop-db", Seen: now.UnixMilli()}
 	r.events.happened(outOfMem, now.UnixMilli(), 2, "WSL out of memory", nil)
-	changed := DefaultSettings()
+	changed := DefaultSettings(64)
 	changed.WarnFreeGB = 7
 	if err := r.change(changed); err != nil {
 		t.Fatal(err)
@@ -62,7 +75,7 @@ func TestBrokenFilesDoNoHarm(t *testing.T) {
 		}
 	}
 	r := open(t, dir, &fakePC{procs: map[uint32]*process.Proc{}})
-	if r.settings != DefaultSettings() || len(r.events.list) != 0 || len(r.names.containers) != 0 {
+	if r.settings != DefaultSettings(64) || len(r.events.list) != 0 || len(r.names.containers) != 0 {
 		t.Errorf("settings %+v, events %v, containers %v", r.settings, r.events.list, r.names.containers)
 	}
 	r.names.session("abc", time.Now()) // the map has to be there
@@ -93,6 +106,24 @@ func TestOnlyWhatHasChangedIsWritten(t *testing.T) {
 		if exists(name) != (name == "sessions.json") {
 			t.Errorf("%s: exists %v", name, exists(name))
 		}
+	}
+}
+
+func TestFilesCanBeReplacedWhileTheyAreRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path) // until it is closed, Windows does not let go of the file
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { _ = reader.Close() })
+	if err := replaceFile(path, []byte("new")); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("it says %q", b)
 	}
 }
 

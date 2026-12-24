@@ -88,9 +88,9 @@ func newFigures(steps int) figures {
 
 // row is one line of a table: an app, a program or a process.
 type row struct {
-	Key string `json:"k"`
+	Key string `json:"key"`
 	*identity
-	Values figures `json:"v"`
+	Values figures `json:"values"`
 	Live   bool    `json:"live,omitempty"` // whether a process inside a group still runs
 }
 
@@ -98,11 +98,11 @@ type row struct {
 // once, and again with a new name; see introduce.
 type identity struct {
 	Name    string `json:"name"`
-	About   string `json:"sub"`
+	About   string `json:"about"`
 	Side    string `json:"side"`
 	Note    string `json:"note"`
 	Exe     string `json:"exe"` // for the icon
-	Program string `json:"prog"`
+	Program string `json:"program"`
 	*particulars
 }
 
@@ -110,8 +110,8 @@ type identity struct {
 type particulars struct {
 	PID     uint32 `json:"pid"`
 	Start   int64  `json:"start"`
-	Command string `json:"cmd"`
-	Folder  string `json:"cwd"`
+	Command string `json:"command"`
+	Folder  string `json:"folder"`
 	Chain   string `json:"chain"`
 }
 
@@ -182,7 +182,8 @@ func (m mode) key() history.KeyFunc {
 }
 
 func processKey(source string, d *history.Def) string {
-	return source + keySeparator + strconv.FormatUint(uint64(d.PID), 10) + keySeparator + strconv.FormatInt(d.Start, 10)
+	started := cmp.Or(d.StartID, uint64(d.Start))
+	return source + keySeparator + strconv.FormatUint(uint64(d.PID), 10) + keySeparator + strconv.FormatUint(started, 10)
 }
 
 // span is the time a view covers.
@@ -285,13 +286,13 @@ func newRow(a *history.Aggregate, g *history.Group) *row {
 type table struct {
 	From      int64     `json:"from"`
 	Step      int64     `json:"step"`
-	Steps     int       `json:"n"`
-	Threads   uint64    `json:"cpus"`
-	Memory    uint64    `json:"ram"`    // MB
-	VMMemory  uint64    `json:"wslRam"` // MB
+	Steps     int       `json:"steps"`
+	Threads   uint64    `json:"threads"`
+	Memory    uint64    `json:"memory"`    // MB
+	WSLMemory uint64    `json:"wslMemory"` // MB
 	Last      int64     `json:"last"`
-	NetFull   int64     `json:"netTop"` // kbit/s that count as 100 %
-	Traced    bool      `json:"traced"` // whether network by Windows app is known
+	NetFull   int64     `json:"netFull"` // kbit/s that count as 100 %
+	Traced    bool      `json:"traced"`  // whether network by Windows app is known
 	WSL       [4]series `json:"wsl"`
 	Win       [4]series `json:"win"`
 	Peak      [4]series `json:"peak"` // the highest second in each step
@@ -325,7 +326,7 @@ func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 	r.mu.Unlock()
 
 	t := &table{
-		From: a.From, Step: a.Step, Steps: a.N, Threads: a.Threads, Memory: a.MemTotal / 1024, VMMemory: a.VMMemTotal / 1024,
+		From: a.From, Step: a.Step, Steps: a.N, Threads: a.Threads, Memory: a.MemTotal / 1024, WSLMemory: a.VMMemTotal / 1024,
 		Last: a.Last, NetFull: int64(netFull), Groups: b.settle(), Traced: b.traced, Cache: series{b.cached, b.length},
 	}
 	for m := range history.Metric(history.NumScored) {
@@ -360,10 +361,10 @@ func peaks(a *history.Aggregate, m history.Metric) values {
 type members struct {
 	From      int64  `json:"from"`
 	Step      int64  `json:"step"`
-	Steps     int    `json:"n"`
+	Steps     int    `json:"steps"`
 	Last      int64  `json:"last"`
 	Total     int    `json:"total"` // also those without a row
-	Processes []*row `json:"procs"`
+	Processes []*row `json:"processes"`
 }
 
 // memberTable makes it. alive has the keys of the processes that still run,

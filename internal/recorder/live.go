@@ -27,7 +27,7 @@ type liveRequest struct {
 }
 
 type liveAnswer struct {
-	View    *table   `json:"view"`
+	Table   *table   `json:"table"`
 	Members *members `json:"members,omitempty"`
 	Now     present  `json:"now"`
 }
@@ -37,7 +37,7 @@ type present struct {
 	Machine winsample.Machine `json:"machine"`
 	Own     cost              `json:"own"`
 	Threads *threadTick       `json:"threads,omitempty"`
-	Process *presentProcess   `json:"proc,omitempty"`
+	Process *presentProcess   `json:"process,omitempty"`
 }
 
 // live waits for a tick that the window does not have yet.
@@ -64,8 +64,8 @@ func (r *Recorder) live(ctx context.Context, q liveRequest) (*liveAnswer, error)
 		x.Now.Process = r.describe(q.process)
 	}
 	r.mu.Unlock()
-	x.View = r.table(groups, q.mode)
-	r.seen.groups = r.seen.groups.introduce(x.View.Groups, q.after, x.View.Last)
+	x.Table = r.table(groups, q.mode)
+	r.seen.groups = r.seen.groups.introduce(x.Table.Groups, q.after, x.Table.Last)
 	return x, nil
 }
 
@@ -193,10 +193,10 @@ type presentProcess struct {
 	Key      string `json:"key"`
 	Threads  uint32 `json:"threads"`
 	Handles  uint32 `json:"handles"`
-	CPU      int64  `json:"cpu"` // seconds since it started
-	IO       int64  `json:"io"`  // MB since it started
+	CPU      int64  `json:"cpu"`   // seconds since it started
+	Moved    int64  `json:"moved"` // MB read and written since then
 	Parent   string `json:"parent"`
-	Children int    `json:"below"` // that still run
+	Children int    `json:"children"` // that still run
 }
 
 // describe adds what only a running process can tell; r.mu is held.
@@ -211,7 +211,7 @@ func (r *Recorder) describe(key string) *presentProcess {
 	if found == nil {
 		return nil
 	}
-	x := &presentProcess{Key: key, Threads: found.Threads, Handles: found.Handles, CPU: int64(found.TotalCPU / 1e6), IO: int64(found.TotalIO >> 20)}
+	x := &presentProcess{Key: key, Threads: found.Threads, Handles: found.Handles, CPU: int64(found.TotalCPU / 1e6), Moved: int64(found.TotalIO >> 20)}
 	if parent := found.Parent; parent != nil {
 		x.Parent = fmt.Sprintf("%s (PID %d)", parent.Program, parent.PID)
 	}

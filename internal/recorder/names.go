@@ -95,7 +95,9 @@ func (r *Recorder) welcome(fresh []*process.Proc, procs map[uint32]*process.Proc
 	if adopted { // everything below may have a new owner
 		fresh = slices.Collect(maps.Values(procs))
 	}
-	process.ClassifyAll(fresh, adopted)
+	for _, p := range process.ClassifyAll(fresh, adopted) {
+		r.growth.moved(p)
+	}
 	if contained {
 		r.nameContainers()
 	}

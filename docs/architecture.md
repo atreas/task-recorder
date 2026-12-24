@@ -35,7 +35,7 @@ flowchart TB
 
 ## A sample, start to end
 
-1. Every two seconds, or every second while a window is open, `winsample` asks Windows for all processes in **one** call, `NtQuerySystemInformation`. That list has everything needed for every process, without opening a single one.
+1. Every two seconds, or every second while a window is open, `winsample` asks Windows for all processes in **one** call, `NtQuerySystemInformation`. That list has what each of them used so far. Only a new one is opened, once, for its command line and folder.
 2. `process.ClassifyAll` gives new processes an owner. It walks up the tree, so a compiler that a script started in a project belongs to that project.
 3. Each agent sends its own samples at its own pace. Nothing in one counts before its last line has come, so nobody ever sees half a sample.
 4. `history` appends one record with only the processes that changed, and `watch.go` checks whether something is out of the ordinary. The load of each processor thread is not written: `threads.go` keeps the last minute of it in memory.
@@ -43,7 +43,7 @@ flowchart TB
 
 ## Decisions
 
-**One lock.** One mutex guards everything that changes with a sample. Nothing slow happens while it is held: no `wsl.exe`, no Docker, no permission prompt, no saving of settings. A finer scheme would be harder to trust and would not be faster, because a sample takes only milliseconds. Two more locks each guard one thing that is slow, writing the small files and reading a long view, and are always taken first.
+**One lock.** One mutex guards everything that changes with a sample. Nothing slow happens while it is held: no `wsl.exe`, no Docker, no permission prompt, no network drive. The local disk is touched for two small things, a look at what a new process is and the record of the sample. A finer scheme would be harder to trust and would not be faster, because a sample takes only milliseconds. Two more locks each guard one thing that is slow, writing the small files and reading a long view, and are always taken first.
 
 **The table has to add up.** Windows measures the PC, Linux measures its VM, and both list their processes. The three never agree exactly. [balance.go](../internal/recorder/balance.go) settles that for every step in time: Windows is right about the whole PC, what no process explains gets a row with an honest name, and if processes claim more than was measured, all of them are scaled down.
 

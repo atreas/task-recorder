@@ -16,17 +16,16 @@ var (
 
 // Adapter is a network adapter and what it moved in the last sample.
 type Adapter struct {
-	Name  string `json:"name"`
-	Speed int64  `json:"speed"` // kbit/s, like the ones below
-	In    int64  `json:"in"`
-	Out   int64  `json:"out"`
+	Name     string `json:"name"`
+	Received int64  `json:"received"` // kbit/s
+	Sent     int64  `json:"sent"`     // kbit/s
 }
 
 type adapter struct {
 	Adapter
-	index          uint32
-	received, sent uint64
-	started        bool
+	index   uint32
+	in, out uint64 // bytes so far
+	started bool
 }
 
 type adapters struct {
@@ -42,8 +41,6 @@ const (
 	rowAliasSize = 257
 	rowFlags     = 1152
 	rowStatus    = 1156
-	rowSendSpeed = 1192
-	rowRecvSpeed = 1200
 	rowReceived  = 1208
 	rowSent      = 1280
 	rowSize      = 1352
@@ -53,7 +50,6 @@ const (
 	flagHardware = 1
 	flagFilter   = 2
 	statusUp     = 1
-	noSpeed      = 1 << 50 // anything above means unknown
 )
 
 func at[T any](p unsafe.Pointer, offset int) T { return *(*T)(unsafe.Add(p, offset)) }
@@ -82,9 +78,6 @@ func (a *adapters) refresh() {
 			x = &adapter{index: index}
 		}
 		x.Name = syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Add(row, rowAlias)), rowAliasSize))
-		if speed := max(at[uint64](row, rowSendSpeed), at[uint64](row, rowRecvSpeed)); speed < noSpeed {
-			x.Speed = int64(speed / 1000)
-		}
 		a.all = append(a.all, x)
 	}
 }
@@ -103,13 +96,13 @@ func (a *adapters) sample(length int64) (moved uint64) {
 		if r, _, _ := getRow.Call(uintptr(row)); r != 0 {
 			continue
 		}
-		received, sent := at[uint64](row, rowReceived), at[uint64](row, rowSent)
+		in, out := at[uint64](row, rowReceived), at[uint64](row, rowSent)
 		if x.started {
-			in, out := received-min(received, x.received), sent-min(sent, x.sent)
-			moved += in + out
-			x.In, x.Out = int64(in*8)/max(length, 1), int64(out*8)/max(length, 1)
+			received, sent := in-min(in, x.in), out-min(out, x.out)
+			moved += received + sent
+			x.Received, x.Sent = int64(received*8)/max(length, 1), int64(sent*8)/max(length, 1)
 		}
-		x.received, x.sent, x.started = received, sent, true
+		x.in, x.out, x.started = in, out, true
 	}
 	return moved
 }

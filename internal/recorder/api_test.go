@@ -46,16 +46,17 @@ func TestAPIRefusesStrangers(t *testing.T) {
 
 func TestSpanLimits(t *testing.T) {
 	for query, want := range map[string]bool{
-		"from=1000&step=1000&n=60":   true,
-		"from=1000&step=999&n=60":    false,
-		"from=1000&step=1000&n=5000": false,
-		"from=-1&step=1000&n=60":     false,
-		"from=1000&step=1000&n=x":    false,
-		"from=1000&step=9e9&n=60":    false,
-		"":                           false,
+		"from=1000&step=1000&steps=60":   true,
+		"from=1000&step=999&steps=60":    false,
+		"from=1000&step=1000&steps=5000": false,
+		"from=-1&step=1000&steps=60":     false,
+		"from=1000&step=1000&steps=x":    false,
+		"from=1000&step=9e9&steps=60":    false,
+		"":                               false,
 	} {
-		if _, ok := parseSpan(httptest.NewRequest(http.MethodGet, "/api/view?"+query, nil)); ok != want {
-			t.Errorf("%q: %v", query, ok)
+		w := httptest.NewRecorder()
+		if _, ok := acceptSpan(w, httptest.NewRequest(http.MethodGet, "/api/table?"+query, nil)); ok != want || (w.Code == http.StatusOK) != want {
+			t.Errorf("%q: %v, %d", query, ok, w.Code)
 		}
 	}
 }
@@ -108,7 +109,7 @@ func TestChangingSettings(t *testing.T) {
 			t.Errorf("%d %s", w.Code, w.Body)
 		}
 	}
-	good, bad := DefaultSettings(), DefaultSettings()
+	good, bad := DefaultSettings(64), DefaultSettings(64)
 	good.WarnFreeGB, bad.NetMbps = 7, 0
 
 	change(good, true, http.StatusOK, "")
@@ -123,7 +124,7 @@ func TestChangingSettings(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(r.cfg.Dir, "settings.json.new"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	change(DefaultSettings(), true, http.StatusInternalServerError, "settings.json") // cannot be written
+	change(DefaultSettings(64), true, http.StatusInternalServerError, "settings.json") // cannot be written
 }
 
 func TestNetworkTrace(t *testing.T) {

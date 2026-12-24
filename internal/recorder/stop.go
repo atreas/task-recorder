@@ -15,22 +15,22 @@ import (
 // the person to confirm. The second one names those processes, so that nothing
 // that started in the meantime is stopped unseen.
 type stopRequest struct {
-	Group  string   `json:"key"`
+	Group  string   `json:"group"`
 	Mode   mode     `json:"mode"`
 	Really bool     `json:"really"`
-	Agreed []string `json:"keys"`
+	Agreed []string `json:"agreed"` // keys of processes
 }
 
 type stopItem struct {
 	Key     string `json:"key"`
 	Name    string `json:"name"`
-	Command string `json:"cmd"`
+	Command string `json:"command"`
 	PID     uint32 `json:"pid"`
-	Memory  uint64 `json:"mb"`
+	Memory  uint64 `json:"memory"` // MB
 }
 
 type stopAnswer struct {
-	Processes []stopItem `json:"procs"`
+	Processes []stopItem `json:"processes"`
 	Kept      int        `json:"kept"` // that belong to the group but must not be stopped
 }
 

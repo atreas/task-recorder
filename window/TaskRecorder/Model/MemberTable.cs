@@ -11,7 +11,7 @@ public sealed class MemberTable : GroupSeries<Member>
     [DataMember(Name = "total")]
     public int Total { get; set; }
 
-    [DataMember(Name = "procs")]
+    [DataMember(Name = "processes")]
     private Member[]? processes;
 
     [OnDeserialized]

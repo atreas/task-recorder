@@ -6,7 +6,6 @@
 package winsample
 
 import (
-	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -20,7 +19,6 @@ var (
 	ntdll         = syscall.NewLazyDLL("ntdll.dll")
 	querySystem   = ntdll.NewProc("NtQuerySystemInformation")
 	memoryStatus  = winapi.Kernel32.NewProc("GlobalMemoryStatusEx")
-	systemTimes   = winapi.Kernel32.NewProc("GetSystemTimes")
 	tickCount     = winapi.Kernel32.NewProc("GetTickCount64")
 	deviceControl = winapi.Kernel32.NewProc("DeviceIoControl")
 	unbiasedTime  = syscall.NewLazyDLL("kernelbase.dll").NewProc("QueryUnbiasedInterruptTimePrecise")
@@ -34,6 +32,7 @@ const (
 
 // Sampler reads Windows. It is not safe for use by several goroutines.
 type Sampler struct {
+	threads int // of the processor
 	buf     []byte
 	procs   map[uint32]*process.Proc
 	tick    uint32
@@ -61,8 +60,10 @@ type Sample struct {
 
 // New prepares a sampler.
 func New() *Sampler {
-	return &Sampler{buf: make([]byte, 2<<20), procs: map[uint32]*process.Proc{},
+	s := &Sampler{threads: processorThreads(), buf: make([]byte, 2<<20), procs: map[uint32]*process.Proc{},
 		cpu: newCPUMeter(), net: adapters{row: make([]uint64, rowSize/8)}, details: newDetails()}
+	s.memory.read()
+	return s
 }
 
 // Procs returns the processes of the last sample, by PID.
@@ -159,20 +160,20 @@ func (s *Sampler) Sample(time.Time) *Sample {
 	x := &Sample{Length: s.since(now)}
 	s.at = now
 	s.tick++
-	used, threads := s.cpu.sample() // first, because it finds the factor for the processes
-	x.Threads = threads
+	used, loads := s.cpu.sample() // first, because it finds the factor for the processes
+	x.Threads = loads
 	s.takeAll(x)
 	s.introduce(x.Fresh)
 	s.addNetwork()
 	s.memory.read()
 	moved, busy := s.disks.sample(x.Length)
 	x.Totals = []uint64{
-		history.WinCPU:      atMost(used, x.Length, runtime.NumCPU()),
+		history.WinCPU:      uint64(used * float64(x.Length) * 1000 * float64(s.threads)),
 		history.WinMem:      (s.memory.total - s.memory.available) / 1024,
 		history.WinDisk:     moved,
 		history.WinNet:      s.net.sample(x.Length),
 		history.WinMemTotal: s.memory.total / 1024,
-		history.WinThreads:  uint64(runtime.NumCPU()),
+		history.WinThreads:  uint64(s.threads),
 		history.WinDiskBusy: uint64(busy*10_000 + 0.5),
 	}
 	return x
@@ -274,16 +275,17 @@ func (m *memoryStatusEx) read() {
 
 // Machine is what is known about the present only. It is not in the history.
 type Machine struct {
-	MHz       int       `json:"mhz"`
-	Processes int       `json:"procs"`
-	Threads   int       `json:"threads"`
-	Handles   int       `json:"handles"`
-	Up        int64     `json:"up"` // seconds
-	Available int64     `json:"avail"`
-	Commit    int64     `json:"commit"` // MB, like the ones around it
-	CommitMax int64     `json:"commitMax"`
-	Disks     []Disk    `json:"disks"`
-	Adapters  []Adapter `json:"nics"`
+	MHz         int       `json:"mhz"`
+	Processes   int       `json:"processes"`
+	Threads     int       `json:"threads"`
+	Handles     int       `json:"handles"`
+	Up          int64     `json:"up"` // seconds
+	Installed   int64     `json:"-"`  // MB of memory, like the next ones; the history has it too
+	Available   int64     `json:"available"`
+	Committed   int64     `json:"committed"`
+	CommitLimit int64     `json:"commitLimit"`
+	Disks       []Disk    `json:"disks"`
+	Adapters    []Adapter `json:"adapters"`
 }
 
 // Machine describes the PC as of the last sample.
@@ -292,9 +294,9 @@ func (s *Sampler) Machine() Machine {
 	up, _, _ := tickCount.Call()
 	return Machine{
 		MHz: s.cpu.clock(), Processes: s.count.processes, Threads: s.count.threads, Handles: s.count.handles, Up: int64(up / 1000),
-		Available: int64(s.memory.available / mb), CommitMax: int64(s.memory.commitLimit / mb),
-		Commit: int64((s.memory.commitLimit - s.memory.commitAvailable) / mb),
-		Disks:  s.disks.list(), Adapters: s.net.list(),
+		Installed: int64(s.memory.total / mb), Available: int64(s.memory.available / mb), CommitLimit: int64(s.memory.commitLimit / mb),
+		Committed: int64((s.memory.commitLimit - s.memory.commitAvailable) / mb),
+		Disks:     s.disks.list(), Adapters: s.net.list(),
 	}
 }
 

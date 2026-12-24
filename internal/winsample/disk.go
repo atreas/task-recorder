@@ -15,12 +15,12 @@ import (
 
 // Disk is one physical disk and what it did in the last sample.
 type Disk struct {
-	Name  string `json:"name"`  // its drive letters
-	Model string `json:"model"` // as the maker calls it
-	SSD   bool   `json:"ssd"`
-	Busy  int    `json:"busy"`  // 1/100 %
-	Read  int64  `json:"read"`  // KB/s
-	Write int64  `json:"write"` // KB/s
+	Name    string `json:"name"`  // its drive letters
+	Model   string `json:"model"` // as the maker calls it
+	SSD     bool   `json:"ssd"`
+	Busy    int    `json:"busy"`    // 1/100 %
+	Read    int64  `json:"read"`    // KB/s
+	Written int64  `json:"written"` // KB/s
 }
 
 type disk struct {
@@ -104,10 +104,14 @@ func (d *disks) refresh() {
 	}
 }
 
-// driveLetters maps the number of each disk to the drives on it.
+// driveLetters maps the number of each disk to the drives on it. It leaves out
+// network drives, because opening one can take any time.
 func driveLetters() map[uint32][]string {
 	letters := map[uint32][]string{}
-	for drive := range driveNames {
+	for drive, device := range drives {
+		if !strings.HasPrefix(device, localVolume) {
+			continue
+		}
 		h, err := openDevice(`\\.\` + drive)
 		if err != nil {
 			continue
@@ -173,7 +177,7 @@ func (d *disk) update(now *diskPerformance, length int64) (moved uint64, busy fl
 	read, written := now.read-min(now.read, last.read), now.written-min(now.written, last.written)
 	busy = max(0, 1-float64(now.idle-last.idle)/span)
 	d.Busy = int(math.Round(busy * 10_000))
-	d.Read, d.Write = int64(float64(read)/1024*perSecond/span), int64(float64(written)/1024*perSecond/span)
+	d.Read, d.Written = int64(float64(read)/1024*perSecond/span), int64(float64(written)/1024*perSecond/span)
 	return read + written, busy
 }
 

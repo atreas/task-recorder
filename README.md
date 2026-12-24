@@ -30,7 +30,7 @@ Something made your PC crawl a minute ago, and by the time Task Manager is open 
 3. Run `TaskRecorder.exe` to start recording. Four small bars in the notification area show CPU, memory, disk and network from then on. Click them to open the window.
 4. Turn on **Alerts and settings > Start recording when I sign in to Windows**, so that the history is there when you need it.
 
-Windows may warn that it does not know the publisher, because the programs are not signed with a paid certificate. You can check that GitHub built them from this source with `gh attestation verify TaskRecorder-*.zip --repo atreas/task-recorder`, or [build them yourself](CONTRIBUTING.md#build).
+Windows may warn that it does not know the publisher, because the programs are not signed with a paid certificate. You can check that GitHub built them from this source with `gh attestation verify (Get-Item TaskRecorder-*.zip) --repo atreas/task-recorder`, or [build them yourself](CONTRIBUTING.md#build).
 
 **You need** 64-bit Windows 11, or Windows 10 from version 1903 on. There is nothing else to install: the .NET Framework 4.8 it uses is part of those. WSL 2 and Docker are optional. [The guide](docs/guide.md) explains the rest, and how to remove it.
 
@@ -71,7 +71,7 @@ The recorder takes a sample every two seconds, or every second while the window 
 
 ## Limits
 
-- Network use per process is measured for TCP inside WSL. For Windows apps it needs the administrator helper. The totals for the whole PC include everything either way.
+- Network use per process is measured for TCP inside WSL, but not inside containers, which have a network of their own. For Windows apps it needs the administrator helper. The totals for the whole PC include everything either way.
 - A program that starts and ends between two samples is counted in the totals, but it has no name.
 - The history says which process used something, not why. It is not a profiler.
 - Stopping a program inside WSL needs a WSL kernel from version 5.3 on. If yours is older, `wsl --update` brings a new one.

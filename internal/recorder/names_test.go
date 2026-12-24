@@ -61,11 +61,13 @@ func TestNamesAreForgottenWhileItRuns(t *testing.T) {
 	r.names.session("old", boot)
 	r.names.containers["old"] = &label{Name: "shop-db", Seen: boot.UnixMilli()}
 	r.events.happened(outOfMem, boot.UnixMilli(), 2, "WSL out of memory", nil)
-	for day := range 10 {
+	for day := range 9 {
 		if len(r.names.sessions) != 1 || len(r.names.containers) != 1 || len(r.events.list) != 1 {
 			t.Fatalf("forgotten on day %d", day)
 		}
-		r.Step(boot.Add(time.Duration(day) * 24 * time.Hour))
+		now := boot.Add(time.Duration(day) * 24 * time.Hour)
+		r.Step(now)
+		r.Step(now.Add(time.Hour)) // until then a jump of the clock could be a mistake
 	}
 	if len(r.names.sessions) != 0 || len(r.names.containers) != 0 || len(r.events.list) != 0 {
 		t.Errorf("sessions %v, containers %v, %d events", r.names.sessions, r.names.containers, len(r.events.list))

@@ -54,7 +54,8 @@ The history is limited to seven days and 500 MB. Every sample is kept while ther
 
 ## Alerts and settings
 
-- **Warn me when WSL has less memory left than** and **when one owner grows by**: a Windows notification, at most every ten minutes for the first, and every thirty for the same owner.
+- **Warn me when WSL has less memory left than**: a Windows notification, and another one each time only half as much is left. How much it is at first depends on the memory of your PC.
+- **Warn me when one owner grows, within 10 minutes, by**: at most every thirty minutes for the same owner.
 - **Stop Chrome inside WSL when WSL has less left than**: off at first. When Linux runs out of memory it stops whatever it thinks best, which can be your editor's server. This stops Chrome and Chromium before that, on the assumption that a browser under test is easier to lose. It checks twice a second, and stops **all** of them inside WSL.
 - **Network speed that counts as 100%**: use the speed of your internet connection rather than that of the cable.
 - **Start recording when I sign in to Windows.**
@@ -62,11 +63,12 @@ The history is limited to seven days and 500 MB. Every sample is kept while ther
 
 ## Stopping something
 
-Select an app and choose **Stop group…**, or one process and choose **Stop…**. You see the exact list first, and only those processes are stopped, even if new ones have started since. What Windows, WSL and Task Recorder need is left alone. Claude Code itself is only stopped if you pick that one process. Unsaved work in a stopped program is lost.
+Select an app and choose **Stop group…**, or one process and choose **Stop…**. You see the exact list first, and only those processes are stopped, even if new ones have started since. What Windows, WSL and Task Recorder need is left alone. Claude Code and its MCP servers are only stopped if you pick that one process. Unsaved work in a stopped program is lost.
 
 ## Why the numbers differ from other tools
 
 - **CPU** counts a processor that runs above its rated speed as more work, like Task Manager does.
+- **Disk** of a Windows app is all that it reads and writes, also from the cache and to other programs. Windows tells only administrators how much of it reaches the disk. The total is what the disks really did.
 - **WSL cache and unused memory** is what the virtual machine holds but its programs do not use. Task Manager counts it under `vmmem`.
 - **Windows kernel and shared memory** and **Linux kernel and short commands** are what is left when everything that has a name is subtracted.
 
@@ -74,8 +76,14 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 
 - **"Network per Windows app is off"** at the bottom is normal, see above.
 - **"Nothing is being recorded"** means that the recorder does not run. **Start recording** starts it. If that happens after every restart of the PC, turn on **Start recording when I sign in to Windows**.
-- **WSL is missing:** it appears within 15 seconds after it was started, and a second distro within a minute. If no Windows program, such as a terminal or VS Code, has used a distro for two minutes, the recorder leaves it, even if services still run inside. Otherwise WSL could never shut it down.
+- **WSL is missing:** it appears within 15 seconds after it was started, and a second distro within a minute. If no Windows program, such as a terminal or VS Code, has used a distro for two minutes, the recorder leaves it, even if services still run inside. Otherwise WSL could never shut it down. If you come back before WSL has done that, it can take three minutes until the distro appears again.
 - **Anything else:** the last lines of `recorder.log` in `%LOCALAPPDATA%\TaskRecorder` usually say why. Errors of the window are in `window.log` next to it.
+
+## Updating
+
+1. Right-click the four bars in the notification area and choose **Quit and stop recording**.
+2. Replace both programs with the new ones, in the same folder.
+3. Start `TaskRecorder.exe`. Your history and settings are still there.
 
 ## Removing it
 

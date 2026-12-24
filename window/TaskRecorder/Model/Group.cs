@@ -23,14 +23,14 @@ public class Group
     public const string Windows = "win";
     public const string Wsl = "wsl";
 
-    [DataMember(Name = "k")]
+    [DataMember(Name = "key")]
     public string Key { get; set; } = "";
 
     /// <summary>Null in a tick if the recorder has sent the name before.</summary>
     [DataMember(Name = "name")]
     public string? Name { get; set; }
 
-    [DataMember(Name = "sub")]
+    [DataMember(Name = "about")]
     public string? About { get; set; }
 
     [DataMember(Name = "side")]
@@ -42,11 +42,11 @@ public class Group
     [DataMember(Name = "exe")]
     public string? Exe { get; set; }
 
-    [DataMember(Name = "prog")]
+    [DataMember(Name = "program")]
     public string? Program { get; set; }
 
     /// <summary>By metric and step. Null for a metric stands for zeros.</summary>
-    [DataMember(Name = "v")]
+    [DataMember(Name = "values")]
     public float[]?[] Values { get; set; } = [];
 
     public bool HasProcesses => StandsForProcesses(Key);
@@ -112,10 +112,10 @@ public sealed class Member : Group
     [DataMember(Name = "live")]
     public bool Live { get; set; }
 
-    [DataMember(Name = "cmd")]
+    [DataMember(Name = "command")]
     public string? Command { get; set; }
 
-    [DataMember(Name = "cwd")]
+    [DataMember(Name = "folder")]
     public string? Folder { get; set; }
 
     /// <summary>The programs that led to it.</summary>

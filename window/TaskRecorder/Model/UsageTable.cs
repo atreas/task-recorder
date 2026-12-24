@@ -18,20 +18,20 @@ public sealed class UsageTable : GroupSeries<Group>
     /// <summary>What its rows are.</summary>
     public GroupMode Mode { get; set; }
 
-    [DataMember(Name = "cpus")]
+    [DataMember(Name = "threads")]
     public int Threads { get; set; }
 
-    [DataMember(Name = "ram")]
+    [DataMember(Name = "memory")]
     public int Memory { get; set; }
 
-    [DataMember(Name = "wslRam")]
+    [DataMember(Name = "wslMemory")]
     public int WslMemory { get; set; }
 
     [DataMember(Name = "swapTotal")]
     public int SwapTotal { get; set; }
 
     /// <summary>The network speed that counts as 100 %, in kbit/s.</summary>
-    [DataMember(Name = "netTop")]
+    [DataMember(Name = "netFull")]
     public int NetworkFull { get; set; }
 
     /// <summary>Whether network traffic is known for any Windows app.</summary>

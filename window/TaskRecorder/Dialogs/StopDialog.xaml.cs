@@ -50,7 +50,7 @@ public partial class StopDialog : Window
     /// <summary>Finds out what would be stopped.</summary>
     private async Task AskAsync()
     {
-        StopAnswer answer = await recorder.StopAsync(new StopRequest { Key = key, Mode = mode.Name() });
+        StopAnswer answer = await recorder.StopAsync(new StopRequest { Group = key, Mode = mode.Name() });
         agreed = [.. answer.Processes.OrderByDescending(p => p.Memory)];
         Processes.ItemsSource = agreed;
         Kept.SetVisible(answer.Kept > 0);
@@ -69,7 +69,7 @@ public partial class StopDialog : Window
     {
         var order = new StopRequest
         {
-            Key = key,
+            Group = key,
             Mode = mode.Name(),
             Really = true,
             Agreed = [.. agreed.Select(p => p.Key)],

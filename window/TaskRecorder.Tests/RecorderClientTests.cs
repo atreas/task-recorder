@@ -46,14 +46,14 @@ public sealed class RecorderClientTests : IDisposable
     [Fact]
     public async Task A_table_begins_and_ends_with_whole_steps()
     {
-        server.Answer = _ => (200, """{"from":1,"step":2000,"n":0,"groups":[],"win":[[],[],[],[]]}""");
+        server.Answer = _ => (200, """{"from":1,"step":2000,"steps":0,"groups":[],"win":[[],[],[],[]]}""");
         TimeRange range = TimeRange.All[1];
 
         UsageTable table = await client.GetTableAsync(range, GroupMode.Program, end: 10_000_001, NoLimit);
 
         long from = 10_002_000 - 2000 * range.StepsToRead;
         Assert.StartsWith(
-            $"GET /api/view?from={from}&step=2000&n={range.StepsToRead}&mode=program HTTP/1.1\n",
+            $"GET /api/table?from={from}&step=2000&steps={range.StepsToRead}&mode=program HTTP/1.1\n",
             Request,
             StringComparison.Ordinal
         );
@@ -64,11 +64,11 @@ public sealed class RecorderClientTests : IDisposable
     public async Task Names_may_have_any_letters()
     {
         const string Group = "Ubuntu|c:a&b=ü #1";
-        server.Answer = _ => (200, """{"from":1,"step":1000,"n":0,"total":7}""");
+        server.Answer = _ => (200, """{"from":1,"step":1000,"steps":0,"total":7}""");
 
         MemberTable members = await client.GetMembersAsync(Tables.Table(5000, 1000, [1, 2]), Group, NoLimit);
 
-        string sent = Request.Split('\n')[0].Split(' ')[1].Split(["&key="], StringSplitOptions.None)[1];
+        string sent = Request.Split('\n')[0].Split(' ')[1].Split(["&group="], StringSplitOptions.None)[1];
         Assert.Equal(Group, Uri.UnescapeDataString(sent));
         Assert.Equal(7, members.Total);
     }
@@ -77,13 +77,13 @@ public sealed class RecorderClientTests : IDisposable
     public async Task Threads_are_only_asked_for_if_they_are_wanted()
     {
         var question = new Question(TimeRange.LastMinute, GroupMode.Owner, null, "a", null, Threads: false);
-        server.Answer = _ => (200, """{"view":{"last":7000},"now":{"threads":{"end":7000,"ms":1000,"loads":[5,100]}}}""");
+        server.Answer = _ => (200, """{"table":{"last":7000},"now":{"threads":{"end":7000,"length":1000,"loads":[5,100]}}}""");
 
         await client.GetTickAsync(Tables.Table(5000, 1000, [1, 2]), question, NoLimit);
-        Assert.StartsWith("GET /api/live?after=7000&mode=owner&key=a&proc= HTTP/1.1\n", Request, StringComparison.Ordinal);
+        Assert.StartsWith("GET /api/live?after=7000&mode=owner&group=a&process= HTTP/1.1\n", Request, StringComparison.Ordinal);
 
         LiveAnswer answer = await client.GetTickAsync(Tables.Table(5000, 1000, [1, 2]), question with { Threads = true }, NoLimit);
-        Assert.StartsWith("GET /api/live?after=7000&mode=owner&key=a&proc=&threads=1 HTTP/1.1\n", Request, StringComparison.Ordinal);
+        Assert.StartsWith("GET /api/live?after=7000&mode=owner&group=a&process=&threads=1 HTTP/1.1\n", Request, StringComparison.Ordinal);
         Assert.Equal((6000, 7000, 100), (answer.Now.Threads!.Start, answer.Now.Threads.End, answer.Now.Threads.Loads[1]));
 
         server.Answer = _ => (200, "[]");
@@ -105,19 +105,19 @@ public sealed class RecorderClientTests : IDisposable
     [Fact]
     public async Task Stopping_says_exactly_which_processes()
     {
-        server.Answer = _ => (200, """{"procs":[{"key":"b","name":"Ben","pid":2,"mb":3}],"kept":1}""");
+        server.Answer = _ => (200, """{"processes":[{"key":"b","name":"Ben","pid":2,"memory":3}],"kept":1}""");
 
         StopAnswer answer = await client.StopAsync(
             new StopRequest
             {
-                Key = "a",
+                Group = "a",
                 Mode = "owner",
                 Really = true,
                 Agreed = ["b", "c"],
             }
         );
 
-        Assert.EndsWith("""{"key":"a","keys":["b","c"],"mode":"owner","really":true}""", Request, StringComparison.Ordinal);
+        Assert.EndsWith("""{"agreed":["b","c"],"group":"a","mode":"owner","really":true}""", Request, StringComparison.Ordinal);
         Assert.Equal(("Ben", 1), (answer.Processes.Single().Name, answer.Kept));
     }
 

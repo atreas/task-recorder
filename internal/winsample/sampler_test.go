@@ -30,14 +30,6 @@ func TestFactor(t *testing.T) {
 	}
 }
 
-func TestAtMost(t *testing.T) {
-	for _, x := range []struct{ us, want uint64 }{{1_500_000, 1_500_000}, {2_031_000, 2_000_000}} {
-		if got := atMost(x.us, 1000, 2); got != x.want {
-			t.Errorf("%d µs in a second on two threads became %d", x.us, got)
-		}
-	}
-}
-
 func TestThreadNames(t *testing.T) {
 	for name, want := range map[string][2]int{"0,17": {0, 17}, "1,3": {1, 3}} {
 		if g, n, ok := threadName(name); !ok || g != want[0] || n != want[1] {
@@ -126,8 +118,8 @@ func TestMachine(t *testing.T) {
 		"processes": {float64(m.Processes), float64(official.processes), 20},
 		"threads":   {float64(m.Threads), float64(official.threads), 400},
 		"handles":   {float64(m.Handles), float64(official.handles), 5000},
-		"commit":    {float64(m.Commit), float64(official.commit*official.pageSize) / (1 << 20), 1500},
-		"limit":     {float64(m.CommitMax), float64(official.limit*official.pageSize) / (1 << 20), 1},
+		"committed": {float64(m.Committed), float64(official.commit*official.pageSize) / (1 << 20), 1500},
+		"limit":     {float64(m.CommitLimit), float64(official.limit*official.pageSize) / (1 << 20), 1},
 	} {
 		if math.Abs(c.got-c.want) > c.slack {
 			t.Errorf("%s: %.0f, but Windows says %.0f", name, c.got, c.want)
@@ -139,7 +131,7 @@ func TestMachine(t *testing.T) {
 	system := false
 	for _, d := range m.Disks {
 		system = system || strings.Contains(d.Name, os.Getenv("SystemDrive"))
-		if d.Busy < 0 || d.Busy > 10_000 || d.Read < 0 || d.Write < 0 {
+		if d.Busy < 0 || d.Busy > 10_000 || d.Read < 0 || d.Written < 0 {
 			t.Errorf("unlikely disk: %+v", d)
 		}
 	}
@@ -174,8 +166,8 @@ func TestLoadOfEachThread(t *testing.T) {
 	s.Sample(time.Now())
 	spin(400 * time.Millisecond)
 	x := s.Sample(time.Now())
-	if len(x.Threads) != runtime.NumCPU() {
-		t.Fatalf("%d threads, want %d: %v", len(x.Threads), runtime.NumCPU(), x.Threads)
+	if len(x.Threads) != processorThreads() || len(x.Threads) < runtime.NumCPU() {
+		t.Fatalf("%d threads, want %d: %v", len(x.Threads), processorThreads(), x.Threads)
 	}
 	sum := 0
 	for _, load := range x.Threads {
@@ -198,7 +190,7 @@ func TestWithoutCounters(t *testing.T) {
 		m.sample()
 		spin(100 * time.Millisecond)
 		if used, threads := m.sample(); used == 0 || threads != nil || m.factor != 1 || m.clock() != 0 {
-			t.Errorf("%s: %d µs, threads %v, factor %v", name, used, threads, m.factor)
+			t.Errorf("%s: %v used, threads %v, factor %v", name, used, threads, m.factor)
 		}
 	}
 }

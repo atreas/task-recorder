@@ -23,7 +23,7 @@ public sealed class Disk
     [DataMember(Name = "read")]
     public long Read { get; set; }
 
-    [DataMember(Name = "write")]
+    [DataMember(Name = "written")]
     public long Written { get; set; }
 }
 
@@ -33,10 +33,10 @@ public sealed class Adapter
     [DataMember(Name = "name")]
     public string Name { get; set; } = "";
 
-    [DataMember(Name = "in")]
+    [DataMember(Name = "received")]
     public long Received { get; set; }
 
-    [DataMember(Name = "out")]
+    [DataMember(Name = "sent")]
     public long Sent { get; set; }
 }
 
@@ -46,7 +46,7 @@ public sealed class Machine
     [DataMember(Name = "mhz")]
     public int Megahertz { get; set; }
 
-    [DataMember(Name = "procs")]
+    [DataMember(Name = "processes")]
     public int Processes { get; set; }
 
     [DataMember(Name = "threads")]
@@ -58,19 +58,19 @@ public sealed class Machine
     [DataMember(Name = "up")]
     public long UpSeconds { get; set; }
 
-    [DataMember(Name = "avail")]
+    [DataMember(Name = "available")]
     public long Available { get; set; }
 
-    [DataMember(Name = "commit")]
+    [DataMember(Name = "committed")]
     public long Committed { get; set; }
 
-    [DataMember(Name = "commitMax")]
+    [DataMember(Name = "commitLimit")]
     public long CommitLimit { get; set; }
 
     [DataMember(Name = "disks")]
     public Disk[]? Disks { get; set; }
 
-    [DataMember(Name = "nics")]
+    [DataMember(Name = "adapters")]
     public Adapter[]? Adapters { get; set; }
 }
 
@@ -90,13 +90,14 @@ public sealed class RunningProcess
     [DataMember(Name = "cpu")]
     public long CpuSeconds { get; set; }
 
-    [DataMember(Name = "io")]
+    /// <summary>What it has read and written, in MB.</summary>
+    [DataMember(Name = "moved")]
     public long Moved { get; set; }
 
     [DataMember(Name = "parent")]
     public string? Parent { get; set; }
 
-    [DataMember(Name = "below")]
+    [DataMember(Name = "children")]
     public int Children { get; set; }
 }
 
@@ -109,7 +110,7 @@ public sealed class Cost
     public double Cpu { get; set; }
 
     /// <summary>In MB.</summary>
-    [DataMember(Name = "mb")]
+    [DataMember(Name = "memory")]
     public long Memory { get; set; }
 }
 
@@ -120,7 +121,7 @@ public sealed class ThreadTick
     [DataMember(Name = "end")]
     public long End { get; set; }
 
-    [DataMember(Name = "ms")]
+    [DataMember(Name = "length")]
     public long Length { get; set; }
 
     /// <summary>In percent.</summary>
@@ -140,7 +141,7 @@ public sealed class Present
     [DataMember(Name = "own")]
     public Cost? Own { get; set; }
 
-    [DataMember(Name = "proc")]
+    [DataMember(Name = "process")]
     public RunningProcess? Process { get; set; }
 
     [DataMember(Name = "threads")]
@@ -151,7 +152,7 @@ public sealed class Present
 [DataContract]
 public sealed class LiveAnswer
 {
-    [DataMember(Name = "view")]
+    [DataMember(Name = "table")]
     public UsageTable Table { get; set; } = new();
 
     [DataMember(Name = "members")]
@@ -189,7 +190,7 @@ public sealed record Settings
 [DataContract]
 public sealed class Status
 {
-    [DataMember(Name = "agents")]
+    [DataMember(Name = "distros")]
     public string[]? Distros { get; set; }
 
     [DataMember(Name = "wslUp")]
@@ -229,8 +230,8 @@ public sealed class SettingsChange
 [DataContract]
 public sealed class StopRequest
 {
-    [DataMember(Name = "key")]
-    public string Key { get; set; } = "";
+    [DataMember(Name = "group")]
+    public string Group { get; set; } = "";
 
     [DataMember(Name = "mode")]
     public string Mode { get; set; } = "";
@@ -239,7 +240,7 @@ public sealed class StopRequest
     public bool Really { get; set; }
 
     /// <summary>The keys of the processes that the user has seen in the list. Others stay.</summary>
-    [DataMember(Name = "keys")]
+    [DataMember(Name = "agreed")]
     public string[] Agreed { get; set; } = [];
 }
 
@@ -252,13 +253,14 @@ public sealed class StopItem
     [DataMember(Name = "name")]
     public string Name { get; set; } = "";
 
-    [DataMember(Name = "cmd")]
+    [DataMember(Name = "command")]
     public string Command { get; set; } = "";
 
     [DataMember(Name = "pid")]
     public int Pid { get; set; }
 
-    [DataMember(Name = "mb")]
+    /// <summary>In MB.</summary>
+    [DataMember(Name = "memory")]
     public long Memory { get; set; }
 }
 
@@ -266,7 +268,7 @@ public sealed class StopItem
 public sealed class StopAnswer
 {
     /// <summary>What would be stopped, or what was.</summary>
-    [DataMember(Name = "procs")]
+    [DataMember(Name = "processes")]
     public StopItem[] Processes { get; set; } = [];
 
     /// <summary>The number of processes in the group that must not be stopped.</summary>

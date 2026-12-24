@@ -7,7 +7,7 @@ import "slices"
 // threadTick is what each thread of the processor did in one sample.
 type threadTick struct {
 	End    int64 `json:"end"`
-	Length int64 `json:"ms"`
+	Length int64 `json:"length"`
 	Loads  []int `json:"loads"` // in %
 }
 

@@ -48,7 +48,7 @@ public class DialogTests(Ui ui)
                 await ui.WaitForAsync("the question", () => dialog.StopButton.IsVisible);
                 Assert.Equal("Stop 2 processes?", dialog.Question.Text);
                 Assert.Equal([Big, Small], dialog.Processes.Items.Cast<StopItem>());
-                Assert.Equal((Tables.Anna, "owner", false), (requests.Single().Key, requests.Single().Mode, requests.Single().Really));
+                Assert.Equal((Tables.Anna, "owner", false), (requests.Single().Group, requests.Single().Mode, requests.Single().Really));
 
                 await Ui.PressAsync(dialog.StopButton);
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -81,8 +82,25 @@ func (r *Recorder) watchVM(d *Distro, now time.Time) {
 	used, total := d.totals[history.VMMem], max(1, d.totals[history.VMMemTotal])
 	r.events.feed(vmFull, d.last, d.length, float64(used)*100/float64(total), r.top(insideWSL(byMem)))
 	r.events.feed(swapping, d.last, d.length, float64(d.totals[history.VMSwapIO])/1000/float64(d.length), r.top(insideWSL(bySwap)))
-	if free := total - min(used, total); r.settings.WarnFree && gigabytes(free) < r.settings.WarnFreeGB {
-		r.warn(now, "free", 10*time.Minute, "WSL has "+sizeText(free)+" of memory left", "Using the most: "+r.topMemory(3))
+	r.watchFree(total-min(used, total), now)
+}
+
+// watchFree warns when WSL has less memory left than the person wants, and
+// again each time when only half as much is left. While nothing changes it
+// does not repeat itself, because some PCs are always short of memory.
+func (r *Recorder) watchFree(kb uint64, now time.Time) {
+	const enough, most = 1.25, 4
+	left, limit := gigabytes(kb), r.settings.WarnFreeGB
+	if !r.settings.WarnFree || left >= limit*enough {
+		r.shortage = 0
+		return
+	}
+	before := r.shortage
+	for r.shortage < most && left < math.Ldexp(limit, -r.shortage) {
+		r.shortage++
+	}
+	if r.shortage > before {
+		r.warn(now, fmt.Sprint("free ", r.shortage), 10*time.Minute, "WSL has "+sizeText(kb)+" of memory left", "Using the most: "+r.topMemory(3))
 	}
 }
 
@@ -162,6 +180,18 @@ func (g growth) lowest(source, owner string, now uint64) uint64 {
 	return now
 }
 
+// moved notes that p belongs to another owner now. That one has not grown by
+// what p had before.
+func (g growth) moved(p *process.Proc) {
+	for _, before := range g {
+		if owners, connected := before.use[p.Source]; connected {
+			m := owners[p.Owner]
+			m.kb += p.Mem
+			owners[p.Owner] = m
+		}
+	}
+}
+
 // watchGrowth finds owners that use much more memory than a while ago.
 func (r *Recorder) watchGrowth(now time.Time) {
 	for len(r.growth) > 0 && now.Sub(r.growth[0].at) > growthWindow {
@@ -188,16 +218,28 @@ func (r *Recorder) watchGrowth(now time.Time) {
 	}{now, use})
 }
 
-// warnings holds when each warning was last given.
-type warnings map[string]time.Time
+// warnings holds those that must not come again for a while.
+type warnings map[string]given
 
-// warn shows a notification, unless the same one came less than quiet ago.
+type given struct {
+	at    time.Time
+	quiet time.Duration
+}
+
+// warn shows a notification, unless the same one came less than quiet ago. The
+// key starts with its kind, which is all that the log gets: names are private.
 func (r *Recorder) warn(now time.Time, key string, quiet time.Duration, title, text string) {
-	if last, ok := r.warnings[key]; ok && now.Sub(last) < quiet {
+	for k, last := range r.warnings {
+		if now.Sub(last.at).Abs() >= last.quiet {
+			delete(r.warnings, k)
+		}
+	}
+	if _, again := r.warnings[key]; again {
 		return
 	}
-	r.warnings[key] = now
-	log.Printf("warning: %s: %s", title, text)
+	r.warnings[key] = given{now, quiet}
+	kind, _, _ := strings.Cut(key, " ")
+	log.Printf("warning: %s", kind)
 	if r.cfg.Warn != nil {
 		go r.cfg.Warn(title, text)
 	}

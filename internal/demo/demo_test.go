@@ -48,13 +48,13 @@ func (a api) call(method, path string, body, answer any) {
 }
 
 type group struct {
-	K, Name, Sub, Side string
-	V                  [6][]float64
+	Name   string
+	Values [6][]float64
 }
 
 type thread struct {
-	End   int64
-	Loads []int
+	End, Length int64
+	Loads       []int
 }
 
 type table struct {
@@ -107,26 +107,21 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	}()
 
 	live := struct {
-		View    table
+		Table   table
 		Members struct {
-			Total int
-			Procs []struct {
-				K    string
-				Cmd  string
-				Live bool
-			}
+			Total     int
+			Processes []struct{ Live bool }
 		}
 		Now struct {
 			Threads thread
-			Proc    *struct{ Threads int }
 		}
 	}{}
-	for tries := 0; live.View.Last < now.UnixMilli(); tries++ { // until the past is written
+	for tries := 0; live.Table.Last < now.UnixMilli(); tries++ { // until the past is written
 		if tries > 300 {
 			t.Fatal("the past took too long")
 		}
-		live.View = table{}
-		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=%d", live.View.Last), nil, &live)
+		live.Table = table{}
+		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=%d", live.Table.Last), nil, &live)
 		time.Sleep(50 * time.Millisecond)
 	}
 
@@ -136,7 +131,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 		for tries := 0; tries < 100 && v.find("shop-db") == nil; tries++ { // the names of containers come later
 			time.Sleep(100 * time.Millisecond)
 			v = table{}
-			a.call(http.MethodGet, fmt.Sprintf("/api/view?from=%d&step=%d&n=%d", now.UnixMilli()-steps*step, step, steps), nil, &v)
+			a.call(http.MethodGet, fmt.Sprintf("/api/table?from=%d&step=%d&steps=%d", now.UnixMilli()-steps*step, step, steps), nil, &v)
 		}
 		for _, name := range []string{"Fix the checkout total", "shop-db", "Photo Studio", "Night Backup", "VS Code", "blog"} {
 			if v.find(name) == nil {
@@ -147,8 +142,8 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 			for i, total := range v.WSL[m] {
 				var sum float64
 				for _, g := range v.Groups {
-					if g.V[m] != nil {
-						sum += g.V[m][i]
+					if g.Values[m] != nil {
+						sum += g.Values[m][i]
 					}
 				}
 				total += v.Win[m][i]
@@ -184,9 +179,9 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 
 	t.Run("now", func(t *testing.T) {
 		key := "Ubuntu|s:" + sessionCheckout
-		live.View = table{}
-		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=0&threads=1&key=%s", key), nil, &live)
-		if len(live.Now.Threads.Loads) != threads || live.Members.Total == 0 || len(live.Members.Procs) == 0 || !live.Members.Procs[0].Live {
+		live.Table = table{}
+		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=0&threads=1&group=%s", key), nil, &live)
+		if len(live.Now.Threads.Loads) != threads || live.Members.Total == 0 || len(live.Members.Processes) == 0 || !live.Members.Processes[0].Live {
 			t.Errorf("answer %+v", live)
 		}
 	})
@@ -194,35 +189,42 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	t.Run("the last minute of each thread", func(t *testing.T) {
 		var ticks []thread
 		a.call(http.MethodGet, "/api/threads", nil, &ticks)
-		if len(ticks) < 30 || len(ticks[0].Loads) != threads || ticks[len(ticks)-1].End-ticks[0].End < 60_000 {
-			t.Errorf("%d ticks: %+v", len(ticks), ticks)
+		covered := int64(0) // ms
+		for i, x := range ticks {
+			covered += x.Length
+			if len(x.Loads) != threads || i > 0 && x.End-x.Length-ticks[i-1].End > 100 {
+				t.Errorf("tick %d: %+v", i, x)
+			}
+		}
+		if covered < 60_000 {
+			t.Errorf("only %d ms are covered", covered)
 		}
 	})
 
 	t.Run("stopping", func(t *testing.T) {
 		type answer struct {
-			Procs []struct{ Key, Name string }
-			Kept  int
+			Processes []struct{ Key, Name string }
+			Kept      int
 		}
 		var list, stopped answer
-		request := map[string]any{"key": "@win|p:weather-app"}
+		request := map[string]any{"group": "@win|p:weather-app"}
 		a.call(http.MethodPost, "/api/stop", request, &list)
-		if len(list.Procs) != 1 {
+		if len(list.Processes) != 1 {
 			t.Fatalf("would stop %+v", list)
 		}
 		request["really"] = true
 		a.call(http.MethodPost, "/api/stop", request, &stopped)
-		if len(stopped.Procs) != 0 {
+		if len(stopped.Processes) != 0 {
 			t.Errorf("stopped %+v without consent", stopped)
 		}
-		request["keys"] = []string{list.Procs[0].Key}
+		request["agreed"] = []string{list.Processes[0].Key}
 		a.call(http.MethodPost, "/api/stop", request, &stopped)
-		if len(stopped.Procs) != 1 {
+		if len(stopped.Processes) != 1 {
 			t.Errorf("stopped %+v", stopped)
 		}
-		request = map[string]any{"key": "Ubuntu|s:" + sessionCheckout}
+		request = map[string]any{"group": "Ubuntu|s:" + sessionCheckout}
 		a.call(http.MethodPost, "/api/stop", request, &list)
-		if list.Kept != 1 || len(list.Procs) == 0 {
+		if list.Kept != 1 || len(list.Processes) == 0 {
 			t.Errorf("the session itself should be kept: %+v", list)
 		}
 	})

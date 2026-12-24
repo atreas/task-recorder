@@ -77,7 +77,11 @@
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
           <GridViewColumn Width="86">
-            <GridViewColumnHeader x:Name="DiskHeader" Style="{StaticResource SortHeader}" />
+            <GridViewColumnHeader
+              x:Name="DiskHeader"
+              Style="{StaticResource SortHeader}"
+              ToolTip="For a Windows app: all that it reads and writes, also from the cache and to other programs. Windows tells only administrators how much of it reaches the disk."
+            />
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <c:NumberCell Metric="Disk" />

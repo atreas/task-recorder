@@ -119,17 +119,52 @@ func TestAgentLeavesADistroThatNobodyUses(t *testing.T) {
 	}
 	d.Detach(now)
 
-	// If the distro goes on without the agent, something else needs it.
-	d = d.r.Attach("Ubuntu", agent, now)
-	d.say(now, linux(1, 0, 1, "init"), relay(40, 41), linux(41, 40, 51, agentproto.Program))
+	// If the distro goes on without the agent, something else needs it, but
+	// only until someone uses it again.
+	comeBack := func(boot string) {
+		d = d.r.Attach("Ubuntu", agent, now)
+		d.say(now, agentproto.Boot{ID: boot}, linux(1, 0, 1, "init"), relay(40, 41), linux(41, 40, 51, agentproto.Program))
+	}
+	comeBack("")
 	if !stays(time.Hour) {
 		t.Error("it left the same distro again")
 	}
+	d.say(now, relay(70, 71), linux(71, 70, 900, "bash"))
+	if !stays(time.Minute) {
+		t.Error("it left although a shell is open again")
+	}
+	d.say(now, agentproto.Gone{PID: 70})
+	if stays(3 * time.Minute) {
+		t.Error("it keeps the distro alive after the shell was closed")
+	}
 	d.Detach(now)
-	d = d.r.Attach("Ubuntu", agent, now)
-	d.say(now, linux(1, 0, 999, "init"), relay(40, 41), linux(41, 40, 51, agentproto.Program))
+	comeBack("another start of the virtual machine")
 	if stays(3 * time.Minute) {
 		t.Error("it stays in a distro that was restarted")
+	}
+}
+
+// When the agent starts again, it finds the same processes, and they must not
+// be listed twice.
+func TestProcessesKeepTheirKey(t *testing.T) {
+	now := boot.Add(time.Hour)
+	d, agent := attached(t, now)
+	key := func(bootID string, late time.Duration) string {
+		d.Receive(agentproto.Boot{ID: bootID}, now)
+		d.Receive(linux(20, 1, 1234, "node"), now)
+		d.Receive(agentproto.Frame{Time: now.Sub(boot).Milliseconds()}, now.Add(late))
+		return processKey("Ubuntu", &d.procs[20].Def)
+	}
+	first := key("a", 0)
+	d.Detach(now)
+	d = d.r.Attach("Ubuntu", agent, now)
+	if again := key("a", 7*time.Millisecond); again != first {
+		t.Errorf("it was %s, and now it is %s", first, again)
+	}
+	d.Detach(now)
+	d = d.r.Attach("Ubuntu", agent, now)
+	if other := key("b", 0); other == first {
+		t.Error("the same PID after a restart of WSL is taken for the same process")
 	}
 }
 

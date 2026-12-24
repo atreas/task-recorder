@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,9 +27,13 @@ type Settings struct {
 	NetMbps      float64 `json:"netMbps"` // what counts as 100 % of the network
 }
 
-// DefaultSettings warn, but stop nothing.
-func DefaultSettings() Settings {
-	return Settings{WarnFree: true, WarnFreeGB: 4, WarnGrowth: true, WarnGrowthGB: 3, GuardGB: 1.5, NetMbps: 100}
+// DefaultSettings warn, but stop nothing. The limits for WSL depend on the
+// memory of the PC, of which it gets half unless the person has changed that.
+func DefaultSettings(installedGB float64) Settings {
+	const share = 1. / 16 // 4 GB on a PC with 64
+	free := max(.5, min(4, math.Round(installedGB*share*2)/2))
+	guard := max(.5, math.Round(free*3/8*4)/4)
+	return Settings{WarnFree: true, WarnFreeGB: free, WarnGrowth: true, WarnGrowthGB: 3, GuardGB: guard, NetMbps: 100}
 }
 
 // limit is what one of the numbers can be.
@@ -92,7 +97,7 @@ func (r *Recorder) state() map[string]any {
 type savedState [sha256.Size]byte
 
 // restore reads what an earlier run has saved.
-func (r *Recorder) restore(now time.Time) {
+func (r *Recorder) restore() {
 	for name, v := range r.state() {
 		b, err := os.ReadFile(filepath.Join(r.cfg.Dir, name))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -109,15 +114,16 @@ func (r *Recorder) restore(now time.Time) {
 	}
 	r.settings = r.settings.limited()
 	r.events.finish()
-	r.forget(now)
+	r.forget()
 }
 
 // forget drops the names and events that nothing in the history is about any
 // more; r.mu is held.
-func (r *Recorder) forget(now time.Time) {
+func (r *Recorder) forget() {
 	const remember = history.MaxAge + 24*time.Hour
-	r.names.forget(now.Add(-remember))
-	r.events.forget(now.Add(-remember))
+	before := r.store.Now().Add(-remember)
+	r.names.forget(before)
+	r.events.forget(before)
 }
 
 // save writes the files whose content has changed since it was last written.
@@ -182,5 +188,13 @@ func replaceFile(path string, content []byte) error {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(temporary, path)
+	// Someone can be reading the old one: the window, or a virus scanner.
+	const tries, pause = 20, 50 * time.Millisecond
+	for range tries {
+		if err = os.Rename(temporary, path); err == nil {
+			return nil
+		}
+		time.Sleep(pause)
+	}
+	return err
 }

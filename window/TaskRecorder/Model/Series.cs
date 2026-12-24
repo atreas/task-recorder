@@ -22,7 +22,7 @@ public abstract class Series
     [DataMember(Name = "step")]
     public long Step { get; set; }
 
-    [DataMember(Name = "n")]
+    [DataMember(Name = "steps")]
     public int Steps { get; set; }
 
     /// <summary>The end of the newest tick in it, or 0 if there is none.</summary>

@@ -183,12 +183,12 @@ func (w *World) Machine() winsample.Machine {
 	read := int64(float64(w.diskBusy) * 260e3)
 	return winsample.Machine{
 		MHz: 3400 + int(900*w.cpu), Processes: 212, Threads: 3140, Handles: 104_300, Up: int64((52*time.Hour + t).Seconds()),
-		Available: free, Commit: 30 << 10, CommitMax: 48 << 10,
+		Installed: totalMB, Available: free, Committed: 30 << 10, CommitLimit: 48 << 10,
 		Disks: []winsample.Disk{
-			{Name: "C:", Model: "Example SSD 1TB", SSD: true, Busy: int(w.diskBusy * 10_000), Read: read, Write: read / 3},
+			{Name: "C:", Model: "Example SSD 1TB", SSD: true, Busy: int(w.diskBusy * 10_000), Read: read, Written: read / 3},
 			{Name: "D:", Model: "Example HDD 4TB", Busy: int(60 * noise(9, t, 7*time.Second))},
 		},
-		Adapters: []winsample.Adapter{{Name: "Ethernet", Speed: 1_000_000, In: int64(3000 * noise(5, t, 6*time.Second)), Out: int64(500 * noise(6, t, 6*time.Second))}},
+		Adapters: []winsample.Adapter{{Name: "Ethernet", Received: int64(3000 * noise(5, t, 6*time.Second)), Sent: int64(500 * noise(6, t, 6*time.Second))}},
 	}
 }
 
@@ -243,6 +243,7 @@ func (w *World) linux(at time.Time) (messages []any) {
 	w.wsl.at = at
 	inside := load{threads: .1, memory: 700}
 	if len(w.wsl.running) == 0 {
+		messages = append(messages, agentproto.Boot{ID: "demo"})
 		for id, title := range sessionTitles {
 			messages = append(messages, agentproto.Title{Session: id, Text: title})
 		}

@@ -41,19 +41,26 @@ func newDetails() details {
 // findVolumes notes which device is behind each drive letter.
 func (d *details) findVolumes() {
 	clear(d.volumes)
+	for drive, device := range drives {
+		d.volumes[device] = drive
+	}
+}
+
+// drives yields the drive letters in use, such as "C:", and the device behind
+// each. It does not touch the devices themselves.
+func drives(yield func(drive, device string) bool) {
 	buf := make([]uint16, 512)
-	for drive := range driveNames {
-		if n, _, _ := queryDevice.Call(uintptr(unsafe.Pointer(winapi.UTF16(drive))), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
-			d.volumes[syscall.UTF16ToString(buf)] = drive
+	for letter := 'A'; letter <= 'Z'; letter++ {
+		drive := string(letter) + ":"
+		n, _, _ := queryDevice.Call(uintptr(unsafe.Pointer(winapi.UTF16(drive))), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if n > 0 && !yield(drive, syscall.UTF16ToString(buf)) {
+			return
 		}
 	}
 }
 
-// driveNames yields A: to Z:, whether they exist or not.
-func driveNames(yield func(string) bool) {
-	for l := 'A'; l <= 'Z' && yield(string(l)+":"); l++ {
-	}
-}
+// localVolume is how the names of devices start that are on a disk of this PC.
+const localVolume = `\Device\HarddiskVolume`
 
 // onLocalDrive says whether a file can be opened without waiting for the
 // network.
@@ -109,7 +116,7 @@ func (d *details) path(pid uint32) string {
 	if drive := d.withDrive(path); drive != "" {
 		return drive
 	}
-	if strings.HasPrefix(path, `\Device\HarddiskVolume`) { // on a drive that is new
+	if strings.HasPrefix(path, localVolume) { // on a drive that is new
 		d.findVolumes()
 		if drive := d.withDrive(path); drive != "" {
 			return drive

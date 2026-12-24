@@ -49,13 +49,16 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
         long step = range.Step;
         long to = ((end ?? Format.ToUnixMs(DateTime.UtcNow)) + step - 1) / step * step;
         long from = to - step * range.StepsToRead;
-        UsageTable table = await GetAsync<UsageTable>(Span(from, step, range.StepsToRead, mode), token);
+        UsageTable table = await GetAsync<UsageTable>($"api/table?{Span(from, step, range.StepsToRead, mode)}", token);
         (table.Range, table.Mode) = (range, mode);
         return table;
     }
 
     public Task<MemberTable> GetMembersAsync(UsageTable table, string group, CancellationToken token) =>
-        GetAsync<MemberTable>($"{Span(table.From, table.Step, table.Steps, table.Mode)}&key={Uri.EscapeDataString(group)}", token);
+        GetAsync<MemberTable>(
+            $"api/members?{Span(table.From, table.Step, table.Steps, table.Mode)}&group={Uri.EscapeDataString(group)}",
+            token
+        );
 
     public Task<ThreadTick[]> GetThreadsAsync(CancellationToken token) => GetAsync<ThreadTick[]>("api/threads", token);
 
@@ -63,7 +66,7 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
     {
         string path =
             $"api/live?after={table.Last}&mode={table.Mode.Name()}"
-            + $"&key={Uri.EscapeDataString(question.Group ?? "")}&proc={Uri.EscapeDataString(question.Process ?? "")}"
+            + $"&group={Uri.EscapeDataString(question.Group ?? "")}&process={Uri.EscapeDataString(question.Process ?? "")}"
             + (question.Threads ? "&threads=1" : "");
         LiveAnswer answer = await GetAsync<LiveAnswer>(path, token);
         (answer.Table.Range, answer.Table.Mode) = (table.Range, table.Mode);
@@ -77,7 +80,7 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
     public Task<StopAnswer> StopAsync(StopRequest request) => PostAsync<StopRequest, StopAnswer>("api/stop", request, Patience);
 
     private static string Span(long from, long step, int steps, GroupMode mode) =>
-        $"api/view?from={from}&step={step}&n={steps}&mode={mode.Name()}";
+        $"from={from}&step={step}&steps={steps}&mode={mode.Name()}";
 
     private Task<T> GetAsync<T>(string path, CancellationToken token) => SendAsync<T>(HttpMethod.Get, path, null, Patience, token);
 
@@ -98,7 +101,8 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
             {
                 return http;
             }
-            using FileStream stream = File.OpenRead(file);
+            // Whoever only reads the file must not keep the recorder from replacing it.
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var address = (Address)Json<Address>.Serializer.ReadObject(stream);
             // After a crash the file is still there, and the port may belong to another program by now.
             using var recorder = Process.GetProcessById(address.Pid);
