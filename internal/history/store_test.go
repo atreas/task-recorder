@@ -168,6 +168,29 @@ func TestCrashTailIsRecovered(t *testing.T) {
 	}
 }
 
+// While someone else reads a finished live file it cannot be removed.
+func TestLeftoverLiveFileIsNotCountedTwice(t *testing.T) {
+	s := open(t, t.TempDir())
+	start := (time.Now().UnixMilli()/segmentLength - 2) * segmentLength
+	m := newMachine()
+	m.record(s, start, 300)
+	s.flush()
+	live := s.live[Windows].path
+	data, err := os.ReadFile(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if err := os.WriteFile(live, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.check(t, s, start, 12_000, 60, 0.0001)
+	s.prune()
+	if _, err := os.Stat(live); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("it was not removed later: %v", err)
+	}
+}
+
 func TestPruneDropsOldAndOversize(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)

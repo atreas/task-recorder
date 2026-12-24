@@ -33,11 +33,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache-dependency-path: .github/workflows/ci.yml # it names the tools
       - run: go vet -unsafeptr=false ./...
       - run: go test -race ./...
-      - run: go run $env:STATICCHECK ./...
-      - run: go run $env:GOVULNCHECK ./...
 
   agent:
     name: Agent for WSL (Linux)
@@ -50,13 +48,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache-dependency-path: .github/workflows/ci.yml # it names the tools
       - name: Formatting
         run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
       - run: go vet ./cmd/wsl-agent ./internal/agentproto ./internal/history ./internal/redact ./internal/session ./internal/process
       - run: go test -race ./cmd/wsl-agent ./internal/agentproto ./internal/history ./internal/redact ./internal/session ./internal/process
-      - run: go run "$STATICCHECK" ./cmd/wsl-agent
-      - run: go run "$GOVULNCHECK" ./cmd/wsl-agent
       - name: Fuzz the history reader
         run: go test -run '^$' -fuzz FuzzReadSegment -fuzztime 30s ./internal/history
 
@@ -79,8 +75,8 @@ jobs:
       - run: dotnet restore TaskRecorder.Tests/TaskRecorder.Tests.csproj --locked-mode
       - run: dotnet test TaskRecorder.Tests/TaskRecorder.Tests.csproj --configuration Release --no-restore
 
-  secrets:
-    name: Security scan
+  scan:
+    name: Linters and security (both systems)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -91,21 +87,28 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache-dependency-path: .github/workflows/ci.yml # it names the tools
+      - name: Install the tools
+        run: |
+          for tool in "$STATICCHECK" "$GOVULNCHECK" "$GOSEC" "$GITLEAKS"; do go install "$tool"; done
+          go env GOPATH | sed 's|$|/bin|' >> "$GITHUB_PATH"
       - name: Secrets in any commit
-        run: go run "$GITLEAKS" git --redact --verbose .
+        run: gitleaks git --redact --verbose .
+      - name: Mistakes
+        run: |
+          GOOS=windows staticcheck ./...
+          staticcheck ./cmd/wsl-agent
+      - name: Known vulnerabilities
+        run: |
+          GOOS=windows govulncheck ./...
+          govulncheck ./cmd/wsl-agent
       # Left out, because they flag what this program is for:
       #   G103  unsafe: how Go calls the Windows API
       #   G104  unchecked errors: staticcheck and review cover the ones that matter
       #   G115  integer conversions: sizes and counters from the system, all far below the limits
       #   G204  starting programs: wsl.exe and our own files, with full paths
       #   G304, G703  opening files by variable: /proc and the history folder
-      - name: Risky code, Windows
-        env:
-          GOFLAGS: -buildvcs=false
+      - name: Risky code
         run: |
-          go install "$GOSEC"
-          GOOS=windows "$(go env GOPATH)/bin/gosec" -quiet -exclude=G103,G104,G115,G204,G304,G703 ./...
-      - name: Risky code, Linux
-        run: |
-          "$(go env GOPATH)/bin/gosec" -quiet -exclude=G103,G104,G115,G204,G304,G703 ./cmd/wsl-agent/...
+          GOOS=windows gosec -quiet -exclude=G103,G104,G115,G204,G304,G703 ./...
+          gosec -quiet -exclude=G103,G104,G115,G204,G304,G703 ./cmd/wsl-agent/...

@@ -129,7 +129,10 @@ func finish(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.Remove(path)
+	// A reader or a virus scanner can hold on to the file for a moment. Now
+	// that the full copy exists it is ignored, and prune removes it.
+	_ = os.Remove(path)
+	return nil
 }
 
 // compress writes a gzipped file under a temporary name first, so that a

@@ -143,14 +143,22 @@ func TestTransferredSurvivesDamage(t *testing.T) {
 	}
 }
 
-// victim starts a harmless process with a name of its own.
+// asVictim makes this test program do nothing but wait, see victim.
+const asVictim = "TR_TEST_VICTIM"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asVictim) != "" {
+		time.Sleep(30 * time.Second)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// victim starts a harmless process with a name of its own: a copy of this
+// test program.
 func victim(t *testing.T, name string) (*exec.Cmd, <-chan error) {
 	t.Helper()
-	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Skip("there is no sleep command")
-	}
-	program, err := os.ReadFile(sleep)
+	program, err := os.ReadFile("/proc/self/exe")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +166,8 @@ func victim(t *testing.T, name string) (*exec.Cmd, <-chan error) {
 	if err := os.WriteFile(path, program, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	c := exec.Command(path, "30")
-	c.Args[0] = "sleep" // where all commands are one file, this chooses
+	c := exec.Command(path)
+	c.Env = append(os.Environ(), asVictim+"=1")
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +212,6 @@ func TestStopChecksThatItIsTheSameProcess(t *testing.T) {
 func TestStopAllOnlyStopsTheNamedOnes(t *testing.T) {
 	_, named := victim(t, "tr-test-named")
 	_, other := victim(t, "tr-test-other")
-	time.Sleep(50 * time.Millisecond) // until they have become the new program
 	if n := stopAll(map[string]bool{"tr-test-named": true}); n != 1 {
 		t.Errorf("stopped %d processes, want 1", n)
 	}

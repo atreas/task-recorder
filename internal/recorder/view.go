@@ -117,7 +117,8 @@ const (
 
 func (r *row) inWSL() bool { return r.Side == sideWSL }
 
-// seen is what the window knows already. Later answers leave it out.
+// seen is what the window knows already. Later answers leave it out. There is
+// one for all windows, because only one can be open.
 type seen struct {
 	groups, members         map[string]bool // whose identity was sent
 	wantGroups, wantMembers map[string]bool // processes that keep their row, however small
