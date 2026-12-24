@@ -80,9 +80,12 @@ func TestSessionReachesTheWholeTree(t *testing.T) {
 		t.Fatal("the session should be news exactly once")
 	}
 	claude.Redefine = false
-	ClassifyAll([]*Proc{build, claude}, true)
+	moved := ClassifyAll([]*Proc{build, claude}, true)
 	if claude.Owner != "s:abc" || build.Owner != "s:abc" || !claude.Redefine {
 		t.Errorf("claude %q, build %q, redefine %v", claude.Owner, build.Owner, claude.Redefine)
+	}
+	if len(moved) != 1 || moved[0] != claude {
+		t.Errorf("%d processes got another owner, want only Claude", len(moved))
 	}
 }
 
@@ -95,6 +98,38 @@ func TestChainSurvivesALoop(t *testing.T) {
 	b.Classify()
 	if a.Chain == "" {
 		t.Error("no chain")
+	}
+}
+
+// Stopping what a session has started leaves it its MCP servers, on both sides.
+func TestServersOfASession(t *testing.T) {
+	for _, source := range []string{history.Windows, "Ubuntu"} {
+		start := func(parent *Proc, pid uint32, name, cmd string) *Proc {
+			p := &Proc{Source: source, Parent: parent, WinSession: 1}
+			p.PID, p.Name, p.Cmd, p.Exe = pid, name, cmd, "/x/"+name
+			p.Classify()
+			return p
+		}
+		claude := start(nil, 70, "claude", "claude")
+		launcher := start(claude, 71, "npm", "npm exec @playwright/MCP@latest")
+		server := start(launcher, 72, "node", "node /x/playwright-mcp --headless")
+		browser := start(server, 73, "chrome", "chrome --user-data-dir=/x/mcp-chrome")
+		if source == history.Windows {
+			browser.Name = "chrome.exe"
+			browser.Classify()
+		}
+		tab := start(browser, 74, "chrome_helper", "helper --user-data-dir=/x/mcp-chrome")
+		shell := start(claude, 75, "bash", "bash -c npm run dev")
+		demo := start(shell, 76, "node", "node /home/a/mcp-demo/server.js")
+		other := start(nil, 77, "node", "node /home/a/mcp-demo/server.js")
+		for p, want := range map[*Proc]bool{claude: false, launcher: false, server: false, browser: true, tab: true, shell: true, demo: true, other: true} {
+			if got := p.CanStop(false); got != want {
+				t.Errorf("%s: %q can be stopped: %v", source, p.Cmd, got)
+			}
+			if !p.CanStop(true) {
+				t.Errorf("%s: %q cannot be stopped by itself", source, p.Cmd)
+			}
+		}
 	}
 }
 

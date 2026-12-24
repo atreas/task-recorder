@@ -40,7 +40,7 @@ func traceNetwork(dir string) error {
 		return err
 	}
 	to := newReceiver(c)
-	t, err := nettrace.Start()
+	t, err := nettrace.Start("TaskRecorderNetwork")
 	if err != nil {
 		return errors.Join(err, to.report(recorder.NetworkReport{Error: err.Error()}))
 	}

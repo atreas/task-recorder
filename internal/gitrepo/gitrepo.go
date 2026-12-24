@@ -4,37 +4,46 @@ package gitrepo
 import (
 	"os"
 	"path/filepath"
+	"time"
 )
 
-// Finder looks for repositories and remembers what it has found.
+// Finder looks for repositories and remembers for a while what it has found.
 type Finder struct {
 	local func(folder string) bool
-	roots map[string]string // by folder
+	found map[string]answer // by folder
+}
+
+type answer struct {
+	root string // or "" if there is none
+	at   time.Time
 }
 
 // NewFinder returns a Finder that leaves out folders that are not local:
 // looking at a network drive can take any time.
 func NewFinder(local func(folder string) bool) *Finder {
-	return &Finder{local: local, roots: map[string]string{}}
+	return &Finder{local: local, found: map[string]answer{}}
 }
 
 // Root returns the repository that a folder is in, or "".
 func (f *Finder) Root(folder string) string {
-	const most = 2000
+	const (
+		most  = 2000
+		fresh = 5 * time.Minute // a folder can become a repository
+	)
 	if !filepath.IsAbs(folder) {
 		return ""
 	}
-	root, known := f.roots[folder]
-	if known {
-		return root
+	if a, known := f.found[folder]; known && time.Since(a.at) < fresh {
+		return a.root
 	}
+	root := ""
 	if f.local(folder) {
 		root = search(folder)
 	}
-	if len(f.roots) >= most {
-		clear(f.roots)
+	if len(f.found) >= most {
+		clear(f.found)
 	}
-	f.roots[folder] = root
+	f.found[folder] = answer{root, time.Now()}
 	return root
 }
 

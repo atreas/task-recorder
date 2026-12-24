@@ -36,7 +36,6 @@ type options struct {
 	demo       string
 	until      int
 	trace      string
-	icon       string
 }
 
 func parse(args []string) (o options, err error) {
@@ -45,7 +44,6 @@ func parse(args []string) (o options, err error) {
 	f.StringVar(&o.demo, "demo", "", "record a made-up PC, with history and settings in this `folder`; needs --until")
 	f.IntVar(&o.until, "until", 0, "end the demo when the process with this `PID` ends")
 	f.StringVar(&o.trace, "trace-network", "", "only report network traffic by app, to the recorder that uses this `folder`; needs administrator rights")
-	f.StringVar(&o.icon, "write-icon", "", "only write the program's icon to this `file`; used by the build")
 	return o, f.Parse(args)
 }
 
@@ -55,8 +53,6 @@ func main() {
 		os.Exit(2)
 	}
 	switch {
-	case o.icon != "":
-		err = writeIcon(o.icon)
 	case o.trace != "":
 		err = traceNetwork(o.trace)
 	case o.demo != "":
@@ -68,14 +64,6 @@ func main() {
 		log.Print(err)
 		os.Exit(1)
 	}
-}
-
-func writeIcon(path string) error {
-	b, err := tray.AppIcon()
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o600)
 }
 
 func run(background bool) error {

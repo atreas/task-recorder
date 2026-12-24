@@ -5,7 +5,10 @@ package nettrace
 import (
 	"encoding/binary"
 	"net/netip"
+	"os"
+	"strings"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -59,13 +62,26 @@ func TestLayouts(t *testing.T) {
 	}
 }
 
-// Without administrator rights a trace has to be refused, not to crash.
-func TestStartNeedsAnAdministrator(t *testing.T) {
-	x, err := Start()
-	if err != nil {
-		t.Logf("refused: %v", err)
+// A trace runs for an administrator, as in CI, and is refused to anyone else.
+// It has another name than the real one, which may be running.
+func TestStart(t *testing.T) {
+	disk, err := os.Open(`\\.\PhysicalDrive0`) // only administrators may read it
+	elevated := err == nil
+	disk.Close()
+	x, err := Start("TaskRecorderTest")
+	if !elevated {
+		if err == nil || !strings.Contains(err.Error(), "administrators") {
+			t.Errorf("it was not refused: %v", err)
+		}
 		return
 	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	x.Stop()
-	<-x.Ended()
+	select {
+	case <-x.Ended():
+	case <-time.After(10 * time.Second):
+		t.Error("it does not end")
+	}
 }

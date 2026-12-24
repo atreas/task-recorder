@@ -30,6 +30,14 @@ type Proc struct {
 	Seen             uint32 // the tick it was last seen in
 }
 
+func set(names ...string) map[string]bool {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
+	}
+	return m
+}
+
 // maxDepth limits every walk up the tree, in case a reused PID made a loop.
 const maxDepth = 40
 
@@ -46,6 +54,27 @@ func (p *Proc) Ancestors(yield func(*Proc) bool) {
 func (p *Proc) IsClaude() bool {
 	name := strings.ToLower(p.Name)
 	return name == "claude" || name == "claude.exe"
+}
+
+// browsers are the names of those that MCP servers open.
+var browsers = set("Chrome", "Chromium", "Google Chrome", "Microsoft Edge")
+
+// servesClaude says whether p is an MCP server of a session: Claude Code has
+// started it, perhaps through a package manager, and all of them have "mcp" in
+// their commands. So can the browser that such a server opens, but that one
+// is not needed for the session to go on.
+func (p *Proc) servesClaude() bool {
+	below := p
+	for a := range p.Ancestors {
+		if browsers[below.Program] || !strings.Contains(strings.ToLower(below.Cmd), "mcp") {
+			return false
+		}
+		if a.IsClaude() {
+			return true
+		}
+		below = a
+	}
+	return false
 }
 
 // inheritedSession is the session of p or of the nearest ancestor that has one.
@@ -122,8 +151,8 @@ func (p *Proc) Classify() {
 }
 
 // ClassifyAll classifies procs, parents first. redo also repeats the ones
-// that have an owner already, and marks those that got a new one.
-func ClassifyAll(procs []*Proc, redo bool) {
+// that have an owner already. It returns those that got another one.
+func ClassifyAll(procs []*Proc, redo bool) (moved []*Proc) {
 	done := make(map[*Proc]bool, len(procs))
 	var visit func(*Proc, int)
 	visit = func(p *Proc, depth int) {
@@ -139,10 +168,14 @@ func ClassifyAll(procs []*Proc, redo bool) {
 		if owner != "" && (owner != p.Owner || program != p.Program) {
 			p.Redefine = true
 		}
+		if owner != "" && owner != p.Owner {
+			moved = append(moved, p)
+		}
 	}
 	for _, p := range procs {
 		visit(p, 0)
 	}
+	return moved
 }
 
 // chain names the programs that led to p, such as "Code › bash › make".
@@ -178,7 +211,7 @@ func (p *Proc) chain() string {
 // down with them. alone is set when p was picked by itself: stopping what a
 // session started should not end the session.
 func (p *Proc) CanStop(alone bool) bool {
-	if !alone && (p.IsClaude() || p.Source != history.Windows && strings.Contains(p.Cmd, "mcp")) {
+	if !alone && (p.IsClaude() || p.servesClaude()) {
 		return false
 	}
 	if p.Source == history.Windows {

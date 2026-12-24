@@ -5,14 +5,6 @@ import (
 	"strings"
 )
 
-func set(names ...string) map[string]bool {
-	m := make(map[string]bool, len(names))
-	for _, n := range names {
-		m[n] = true
-	}
-	return m
-}
-
 var (
 	// Better names than the ones in the programs themselves.
 	windowsPrograms = map[string]string{

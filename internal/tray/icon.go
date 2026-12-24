@@ -3,11 +3,9 @@
 package tray
 
 import (
-	"bytes"
 	"encoding/binary"
 	"image"
 	"image/color"
-	"image/png"
 )
 
 // Levels are the loads of CPU, memory, disk and network, from 0 to 1.
@@ -32,7 +30,7 @@ func (l Levels) heights(size int) (h [len(Levels{})]int) {
 }
 
 // draw paints a square icon of four bars.
-func draw(size int, heights [len(Levels{})]int, empty color.NRGBA) *image.NRGBA {
+func draw(size int, heights [len(Levels{})]int) *image.NRGBA {
 	m := image.NewNRGBA(image.Rect(0, 0, size, size))
 	n := len(heights)
 	gap := max(1, size/16)
@@ -41,7 +39,7 @@ func draw(size int, heights [len(Levels{})]int, empty color.NRGBA) *image.NRGBA 
 	for i, h := range heights {
 		x0 := left + i*(width+gap)
 		for y := range size {
-			c := empty
+			c := track
 			if y >= size-h {
 				c = hues[i]
 			}
@@ -72,23 +70,4 @@ func iconResource(m *image.NRGBA) []byte {
 		}
 	}
 	return append(b, make([]byte, maskRow*size)...)
-}
-
-// AppIcon returns the program's own icon as an .ico file with the usual sizes.
-func AppIcon() ([]byte, error) {
-	example := Levels{.55, .8, .4, 1}
-	sizes := []int{16, 20, 24, 32, 48, 64, 256}
-	head := binary.LittleEndian.AppendUint16([]byte{0, 0, 1, 0}, uint16(len(sizes)))
-	var body bytes.Buffer
-	for _, n := range sizes {
-		offset := 6 + 16*len(sizes) + body.Len()
-		before := body.Len()
-		if err := png.Encode(&body, draw(n, example.heights(n), color.NRGBA{})); err != nil {
-			return nil, err
-		}
-		head = append(head, byte(n), byte(n), 0, 0, 1, 0, 32, 0) // 256 is written as 0
-		head = binary.LittleEndian.AppendUint32(head, uint32(body.Len()-before))
-		head = binary.LittleEndian.AppendUint32(head, uint32(offset))
-	}
-	return append(head, body.Bytes()...), nil
 }

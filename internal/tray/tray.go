@@ -42,10 +42,10 @@ type Tray struct {
 	shown [len(Levels{})]int
 	hover time.Time // when the pointer last moved over the icon
 
-	mu      sync.Mutex // guards what follows
-	levels  Levels
-	tip     string
-	warning *warning
+	mu       sync.Mutex // guards what follows
+	levels   Levels
+	tip      string
+	warnings []warning // to be shown, one for each msgWarn
 }
 
 type warning struct{ title, text string }
@@ -66,9 +66,20 @@ func (t *Tray) Show(l Levels, tip string) {
 // Warn shows a notification.
 func (t *Tray) Warn(title, text string) {
 	t.mu.Lock()
-	t.warning = &warning{title, text}
+	t.warnings = append(t.warnings, warning{title, text})
 	t.mu.Unlock()
 	t.post(msgWarn)
+}
+
+// nextWarning returns the oldest warning that was not shown yet.
+func (t *Tray) nextWarning() (w warning, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.warnings) == 0 {
+		return warning{}, false
+	}
+	w, t.warnings = t.warnings[0], t.warnings[1:]
+	return w, true
 }
 
 // Quit removes the icon and ends Run.
@@ -123,17 +134,23 @@ const (
 )
 
 func (t *Tray) notify(action uintptr, flags uint32) {
-	d := &notifyData{window: t.window, id: 1, flags: flags, message: msgPointer, icon: t.icon}
-	d.size = uint32(unsafe.Sizeof(*d))
+	d := &notifyData{flags: flags}
 	t.mu.Lock()
 	winapi.CopyUTF16(d.tip[:], t.tip)
-	if w := t.warning; w != nil && flags&hasInfo != 0 {
-		const warningSign = 2
-		d.infoFlags = warningSign
-		winapi.CopyUTF16(d.title[:], w.title)
-		winapi.CopyUTF16(d.info[:], w.text)
-	}
 	t.mu.Unlock()
+	t.send(action, d)
+}
+
+func (t *Tray) showWarning(w warning) {
+	const warningSign = 2
+	d := &notifyData{flags: hasInfo, infoFlags: warningSign}
+	winapi.CopyUTF16(d.title[:], w.title)
+	winapi.CopyUTF16(d.info[:], w.text)
+	t.send(actionModify, d)
+}
+
+func (t *Tray) send(action uintptr, d *notifyData) {
+	d.size, d.window, d.id, d.message, d.icon = uint32(unsafe.Sizeof(*d)), t.window, 1, msgPointer, t.icon
 	notifyIcon.Call(action, uintptr(unsafe.Pointer(d)))
 }
 
@@ -166,7 +183,7 @@ func (t *Tray) refresh() {
 
 func (t *Tray) makeIcon(heights [len(Levels{})]int) uintptr {
 	const isIcon, version = 1, 0x30000
-	b := iconResource(draw(t.size, heights, track))
+	b := iconResource(draw(t.size, heights))
 	h, _, _ := createIcon.Call(uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), isIcon, version, uintptr(t.size), uintptr(t.size), 0)
 	return h
 }
@@ -220,7 +237,9 @@ func (t *Tray) makeWindow() uintptr {
 		case msgShow:
 			t.refresh()
 		case msgWarn:
-			t.notify(actionModify, hasInfo)
+			if w, ok := t.nextWarning(); ok {
+				t.showWarning(w)
+			}
 		case msgQuit, msgClose:
 			t.notify(actionDelete, 0)
 			winapi.User32.NewProc("PostQuitMessage").Call(0)

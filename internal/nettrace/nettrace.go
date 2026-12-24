@@ -25,8 +25,6 @@ var (
 	processTrace = winapi.Advapi32.NewProc("ProcessTrace")
 )
 
-const sessionName = "TaskRecorderNetwork"
-
 type guid struct {
 	a    uint32
 	b, c uint16
@@ -85,24 +83,27 @@ type record struct {
 	data   *byte
 }
 
-// Trace is a running trace. There can only be one.
+// Trace is a running trace.
 type Trace struct {
-	mu     sync.Mutex
-	bytes  map[uint32]uint64
-	handle uint64
-	ended  chan struct{}
+	name  string
+	ended chan struct{}
+
+	mu    sync.Mutex
+	bytes map[uint32]uint64
 }
 
-// Start begins to count. A trace that a crash left behind is replaced.
-func Start() (*Trace, error) {
-	stop(0)
-	t := &Trace{bytes: map[uint32]uint64{}, ended: make(chan struct{})}
-	r, _, _ := startTrace.Call(uintptr(unsafe.Pointer(&t.handle)), uintptr(unsafe.Pointer(winapi.UTF16(sessionName))), uintptr(unsafe.Pointer(newProperties())))
+// Start begins to count. There can only be one trace with a name, so one that
+// a crash left behind is replaced.
+func Start(name string) (*Trace, error) {
+	t := &Trace{name: name, bytes: map[uint32]uint64{}, ended: make(chan struct{})}
+	t.Stop()
+	var handle uint64
+	r, _, _ := startTrace.Call(uintptr(unsafe.Pointer(&handle)), uintptr(unsafe.Pointer(winapi.UTF16(name))), uintptr(unsafe.Pointer(newProperties())))
 	if err := failure("start trace", r); err != nil {
 		return nil, err
 	}
 	const enable, informational, ipv4AndIPv6 = 1, 4, 0x10 | 0x20
-	r, _, _ = enableTrace.Call(uintptr(t.handle), uintptr(unsafe.Pointer(&provider)), enable, informational, ipv4AndIPv6, 0, 0, 0)
+	r, _, _ = enableTrace.Call(uintptr(handle), uintptr(unsafe.Pointer(&provider)), enable, informational, ipv4AndIPv6, 0, 0, 0)
 	err := failure("enable trace", r)
 	if err == nil {
 		err = t.listen()
@@ -129,7 +130,7 @@ func failure(step string, result uintptr) error {
 func (t *Trace) listen() error {
 	const eventRecords, invalid = 0x10000000, ^uintptr(0)
 	h, _, err := openTrace.Call(uintptr(unsafe.Pointer(&logfile{
-		session: winapi.UTF16(sessionName), mode: modeRealTime | eventRecords, callback: syscall.NewCallback(t.event),
+		session: winapi.UTF16(t.name), mode: modeRealTime | eventRecords, callback: syscall.NewCallback(t.event),
 	})))
 	if h == invalid {
 		return fmt.Errorf("open trace: %w", err)
@@ -192,14 +193,7 @@ func (t *Trace) Take() map[uint32]uint64 {
 func (t *Trace) Ended() <-chan struct{} { return t.ended }
 
 // Stop ends the trace.
-func (t *Trace) Stop() { stop(t.handle) }
-
-// stop ends the trace with this handle, or the one with our name if it is 0.
-func stop(handle uint64) {
-	const actionStop = 1
-	var name *uint16
-	if handle == 0 {
-		name = winapi.UTF16(sessionName)
-	}
-	controlTrace.Call(uintptr(handle), uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(newProperties())), actionStop)
+func (t *Trace) Stop() {
+	const byName, actionStop = 0, 1
+	controlTrace.Call(byName, uintptr(unsafe.Pointer(winapi.UTF16(t.name))), uintptr(unsafe.Pointer(newProperties())), actionStop)
 }
