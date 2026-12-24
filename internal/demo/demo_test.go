@@ -1,0 +1,209 @@
+//go:build windows
+
+package demo
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/atreas/task-recorder/internal/recorder"
+)
+
+// api talks to a recorder like the window does.
+type api struct {
+	t *testing.T
+	c recorder.Connection
+}
+
+func (a api) call(method, path string, body, answer any) {
+	a.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	q, err := http.NewRequest(method, "http://127.0.0.1:"+a.c.Port+path, bytes.NewReader(b))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	q.Header.Set(recorder.KeyHeader, a.c.Key)
+	r, err := http.DefaultClient.Do(q)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer r.Body.Close()
+	text, err := io.ReadAll(r.Body)
+	if err != nil || r.StatusCode != http.StatusOK {
+		a.t.Fatalf("%s: %s %s %v", path, r.Status, text, err)
+	}
+	if err := json.Unmarshal(text, answer); err != nil {
+		a.t.Fatalf("%s: %v", path, err)
+	}
+}
+
+type group struct {
+	K, Name, Sub, Side string
+	V                  [6][]float64
+}
+
+type table struct {
+	Last     int64
+	WSL, Win [4][]float64
+	Cache    []float64
+	Groups   []group
+}
+
+func (t *table) find(name string) *group {
+	for i := range t.Groups {
+		if t.Groups[i].Name == name {
+			return &t.Groups[i]
+		}
+	}
+	return nil
+}
+
+// The whole program except for the measuring and the window.
+func TestRecordingFromEndToEnd(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	w := NewWorld(now)
+	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &Startup{}, Containers: Containers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopServing, err := r.Serve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := recorder.ReadConnection(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := api{t, c}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { Run(r, w, stop); close(done) }()
+	defer func() {
+		close(stop)
+		<-done
+		stopServing()
+		r.Close()
+		if left, _ := filepath.Glob(filepath.Join(dir, "history", "*.live")); len(left) > 0 {
+			t.Errorf("unfinished files: %v", left)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "connect.json")); err == nil {
+			t.Error("the key is still there")
+		}
+	}()
+
+	live := struct {
+		View    table
+		Members struct {
+			Total int
+			Procs []struct {
+				K    string
+				Cmd  string
+				Live bool
+			}
+		}
+		Now struct {
+			Cores []int
+			Proc  *struct{ Threads int }
+		}
+	}{}
+	for tries := 0; live.View.Last < now.UnixMilli(); tries++ { // until the past is written
+		if tries > 300 {
+			t.Fatal("the past took too long")
+		}
+		live.View = table{}
+		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=%d", live.View.Last), nil, &live)
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	t.Run("the past", func(t *testing.T) {
+		var v table
+		const steps, step, memory = 288, 300_000, 1
+		time.Sleep(1500 * time.Millisecond) // the names of containers come later
+		a.call(http.MethodGet, fmt.Sprintf("/api/view?from=%d&step=%d&n=%d", now.UnixMilli()-steps*step, step, steps), nil, &v)
+		for _, name := range []string{"Fix the checkout total", "shop-db", "Photo Studio", "Night Backup", "VS Code", "blog"} {
+			if v.find(name) == nil {
+				t.Errorf("%s is missing", name)
+			}
+		}
+		for m := range 4 {
+			for i, total := range v.WSL[m] {
+				var sum float64
+				for _, g := range v.Groups {
+					if g.V[m] != nil {
+						sum += g.V[m][i]
+					}
+				}
+				total += v.Win[m][i]
+				if m == memory {
+					total += v.Cache[i]
+				}
+				if total >= 0 && (sum > total+60 || sum < total-60) { // each row is rounded
+					t.Fatalf("metric %d, step %d: the rows add up to %.0f of %.0f", m, i, sum, total)
+				}
+			}
+		}
+	})
+
+	t.Run("events", func(t *testing.T) {
+		var s struct{ Events []recorder.Event }
+		a.call(http.MethodGet, "/api/status", nil, &s)
+		found := map[recorder.Kind]recorder.Event{}
+		for _, e := range s.Events {
+			found[e.Kind] = e
+		}
+		for _, k := range []recorder.Kind{"oom", "wslmem", "grow", "disk"} {
+			if found[k].Text == "" {
+				t.Errorf("no %q event", k)
+			}
+		}
+		if e := found["oom"]; e.Name != "Fix the checkout total" {
+			t.Errorf("out of memory because of %q", e.Name)
+		}
+	})
+
+	t.Run("now", func(t *testing.T) {
+		key := "Ubuntu|s:" + sessionCheckout
+		live.View = table{}
+		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=0&cores=1&key=%s", key), nil, &live)
+		if len(live.Now.Cores) != threads || live.Members.Total == 0 || len(live.Members.Procs) == 0 || !live.Members.Procs[0].Live {
+			t.Errorf("answer %+v", live)
+		}
+	})
+
+	t.Run("stopping", func(t *testing.T) {
+		type answer struct {
+			Procs []struct{ Key, Name string }
+			Kept  int
+		}
+		var list, stopped answer
+		request := map[string]any{"key": "win|p:weather-app"}
+		a.call(http.MethodPost, "/api/stop", request, &list)
+		if len(list.Procs) != 1 {
+			t.Fatalf("would stop %+v", list)
+		}
+		request["really"] = true
+		a.call(http.MethodPost, "/api/stop", request, &stopped)
+		if len(stopped.Procs) != 0 {
+			t.Errorf("stopped %+v without consent", stopped)
+		}
+		request["keys"] = []string{list.Procs[0].Key}
+		a.call(http.MethodPost, "/api/stop", request, &stopped)
+		if len(stopped.Procs) != 1 {
+			t.Errorf("stopped %+v", stopped)
+		}
+		request = map[string]any{"key": "Ubuntu|s:" + sessionCheckout}
+		a.call(http.MethodPost, "/api/stop", request, &list)
+		if list.Kept != 1 || len(list.Procs) == 0 {
+			t.Errorf("the session itself should be kept: %+v", list)
+		}
+	})
+}

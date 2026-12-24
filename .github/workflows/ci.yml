@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # new vulnerabilities turn up without a change here
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The same on every machine; change them here and in CONTRIBUTING.md.
+  STATICCHECK: honnef.co/go/tools/cmd/staticcheck@v0.8.2
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
+  GOSEC: github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+  GITLEAKS: github.com/zricethezav/gitleaks/v8@v8.30.1
+
+jobs:
+  recorder:
+    name: Recorder (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet -unsafeptr=false ./...
+      - run: go test -race ./...
+      - run: go run $env:STATICCHECK ./...
+      - run: go run $env:GOVULNCHECK ./...
+
+  agent:
+    name: Agent for WSL (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Formatting
+        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+      - run: go vet ./cmd/wsl-agent ./internal/agentproto ./internal/history ./internal/redact ./internal/session ./internal/process
+      - run: go test -race ./cmd/wsl-agent ./internal/agentproto ./internal/history ./internal/redact ./internal/session ./internal/process
+      - run: go run "$STATICCHECK" ./cmd/wsl-agent
+      - run: go run "$GOVULNCHECK" ./cmd/wsl-agent
+      - name: Fuzz the history reader
+        run: go test -run '^$' -fuzz FuzzReadSegment -fuzztime 30s ./internal/history
+
+  window:
+    name: Window (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: window
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: window/global.json
+      - run: dotnet tool restore
+      - run: dotnet csharpier check .
+      - run: dotnet restore TaskRecorder.Tests/TaskRecorder.Tests.csproj --locked-mode
+      - run: dotnet test TaskRecorder.Tests/TaskRecorder.Tests.csproj --configuration Release --no-restore
+
+  secrets:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Secrets in any commit
+        run: go run "$GITLEAKS" git --redact --verbose .
+      # Left out, because they flag what this program is for:
+      #   G103  unsafe: how Go calls the Windows API
+      #   G104  unchecked errors: staticcheck and review cover the ones that matter
+      #   G115  integer conversions: sizes and counters from the system, all far below the limits
+      #   G204  starting programs: wsl.exe and our own files, with full paths
+      #   G304, G703  opening files by variable: /proc and the history folder
+      - name: Risky code, Windows
+        env:
+          GOFLAGS: -buildvcs=false
+        run: |
+          go install "$GOSEC"
+          GOOS=windows "$(go env GOPATH)/bin/gosec" -quiet -exclude=G103,G104,G115,G204,G304,G703 ./...
+      - name: Risky code, Linux
+        run: |
+          "$(go env GOPATH)/bin/gosec" -quiet -exclude=G103,G104,G115,G204,G304,G703 ./cmd/wsl-agent/...

@@ -1,0 +1,29 @@
+<Window
+  x:Class="TaskRecorder.Dialogs.StopDialog"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Title="Stop"
+  Width="560"
+  SizeToContent="Height"
+  Style="{StaticResource Dialog}"
+  WindowStartupLocation="CenterOwner"
+>
+  <StackPanel Margin="20">
+    <TextBlock x:Name="Question" Style="{StaticResource Heading}" />
+    <TextBlock x:Name="Warning" Margin="0,2,0,8" Style="{StaticResource DimText}" Text="Unsaved work in them is lost." />
+    <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="Processes">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Margin="0,2,8,2" Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Command}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock x:Name="Kept" Margin="0,10,0,0" Style="{StaticResource DimText}" TextWrapping="Wrap" />
+    <StackPanel Margin="0,16,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
+      <Button x:Name="KeepButton" Content="Keep running" IsCancel="True" IsDefault="True" />
+      <Button x:Name="StopButton" Margin="8,0,0,0" Click="OnStop" Content="Stop" Style="{StaticResource StopButton}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

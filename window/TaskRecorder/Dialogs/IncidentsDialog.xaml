@@ -1,0 +1,15 @@
+<Window
+  x:Class="TaskRecorder.Dialogs.IncidentsDialog"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Title="All events"
+  Width="680"
+  SizeToContent="Height"
+  Style="{StaticResource Dialog}"
+  WindowStartupLocation="CenterOwner"
+  PreviewKeyDown="OnKey"
+>
+  <ScrollViewer MaxHeight="560" Margin="16" VerticalScrollBarVisibility="Auto">
+    <StackPanel x:Name="List" />
+  </ScrollViewer>
+</Window>

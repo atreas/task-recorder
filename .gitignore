@@ -1,0 +1,16 @@
+# What the build makes
+/dist/
+*.exe
+*.syso
+/internal/wsl/bin/tr-agent
+/window/**/bin/
+/window/**/obj/
+TestResults/
+
+# Local tools, see build.ps1
+/.toolchain/
+
+# Editors
+.vs/
+.idea/
+*.user

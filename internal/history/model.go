@@ -1,0 +1,126 @@
+// Package history stores what every process used, tick by tick, in compact
+// self-contained files, and adds the ticks up again for any range of time.
+//
+// History is kept per source: "win" for Windows, or the name of a WSL distro.
+// docs/history-format.md describes the files.
+package history
+
+// Windows is the name of the source that covers Windows itself. Every other
+// source is a WSL distro.
+const Windows = "win"
+
+// Def is what is remembered about a process.
+type Def struct {
+	PID, PPID uint32
+	Start     int64  // Unix time in ms
+	Name      string // image name, or comm on Linux
+	Program   string // readable program name
+	Cmd, Cwd  string
+	Owner     string // stable key of the app, project, session or container it belongs to
+	OwnerName string // text for that key, unless it is looked up elsewhere
+	Chain     string // the programs that led to it, oldest first
+	Exe       string // full path, used to find an icon
+}
+
+// Entry is the change of one process in a tick. CPU, Disk and Net are amounts
+// since the previous tick; Mem and Swap are levels.
+type Entry struct {
+	Index     int    // number of the process within its segment
+	CPU       uint64 // µs
+	Mem, Swap uint64 // KB
+	Disk, Net uint64 // bytes
+}
+
+// Tick is one sample. It holds only the processes that changed.
+type Tick struct {
+	End     int64 // Unix time in ms
+	Length  int64 // ms
+	Totals  []uint64
+	Entries []Entry
+	Gone    []int // processes that ended
+}
+
+// Positions in Tick.Totals for Windows: the whole machine, WSL included.
+const (
+	WinCPU      = iota // µs, summed over all threads
+	WinMem             // KB
+	WinDisk            // bytes
+	WinNet             // bytes
+	WinMemTotal        // KB
+	WinThreads         // logical processors
+	WinDiskBusy        // the busiest disk, in 1/100 %
+	numWinTotals
+)
+
+// A one-minute tick keeps the highest second of the first four totals, and
+// moves the disk's busy time behind them.
+const (
+	rollupPeaks  = 6 // µs/s, KB, B/s, B/s
+	rollupBusy   = 10
+	numRollup    = 11
+	numOldTotals = 6 // files written before disk busy time was recorded
+)
+
+// Positions in Tick.Totals for the distro that reports for the WSL VM. All
+// distros share one VM, so only one of them does.
+const (
+	VMCPU = iota
+	VMMem
+	VMDisk
+	VMNet
+	VMMemTotal
+	VMThreads
+	VMSwap
+	VMSwapTotal
+	VMSwapIO
+	NumVMTotals
+)
+
+// isLevel says whether a total is a level, which is averaged over time, rather
+// than an amount, which is added up. n is the length of Tick.Totals.
+func isLevel(n, i int) bool {
+	switch i {
+	case WinMem, WinMemTotal, WinThreads:
+		return true
+	case VMSwap, VMSwapTotal:
+		return n > numWinTotals
+	}
+	return false
+}
+
+// Tracked is a running process together with the amounts that still have to be
+// written.
+type Tracked struct {
+	Def
+	Mem, Swap                  uint64 // KB
+	PendCPU, PendDisk, PendNet uint64
+	Redefine                   bool // Def has changed since it was written
+	sentMem, sentSwap          uint64
+}
+
+// worthKeeping leaves out the thousands of tiny commands that come and go.
+// What they use still counts in the totals.
+func (p *Tracked) worthKeeping() bool {
+	return p.Mem >= 2<<10 || p.Swap >= 2<<10 || p.PendCPU >= 20_000 || p.PendDisk >= 256<<10 || p.PendNet >= 16<<10
+}
+
+// Changed says whether the process did enough since it was last written to be
+// part of the next tick. Smaller amounts wait and are never lost.
+func (p *Tracked) Changed() bool {
+	return p.Redefine || p.PendCPU >= 10_000 || p.PendDisk >= 16<<10 || p.PendNet >= 4<<10 ||
+		differs(p.Mem, p.sentMem) || differs(p.Swap, p.sentSwap)
+}
+
+// take turns the waiting amounts into an entry.
+func (p *Tracked) take(index int) Entry {
+	e := Entry{Index: index, CPU: p.PendCPU, Mem: p.Mem, Swap: p.Swap, Disk: p.PendDisk, Net: p.PendNet}
+	p.PendCPU, p.PendDisk, p.PendNet = 0, 0, 0
+	p.sentMem, p.sentSwap = p.Mem, p.Swap
+	return e
+}
+
+// differs says whether a memory level (KB) moved by at least 512 KB and 2 %.
+func differs(now, sent uint64) bool {
+	d := max(now, sent) - min(now, sent)
+	return d >= 512 && d*50 >= sent || now == 0 && sent != 0
+}

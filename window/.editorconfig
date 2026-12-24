@@ -1,0 +1,9 @@
+[*.cs]
+# P/Invoke and WPF make these more noise than help in a small program.
+dotnet_diagnostic.CA1416.severity = none
+dotnet_diagnostic.CA5392.severity = error
+# Reading the stored program icons and talking to the recorder may fail in many ways; none may end the window.
+dotnet_diagnostic.CA1031.severity = none
+# The compiler can see through these lists without giving up their read-only interface.
+dotnet_diagnostic.CA1859.severity = none
+csharp_style_namespace_declarations = file_scoped:warning

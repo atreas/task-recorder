@@ -1,0 +1,238 @@
+//go:build windows
+
+package recorder
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+// KeyHeader carries the key that proves that a request comes from a program of
+// the same person.
+const KeyHeader = "X-Task-Recorder"
+
+// Connection is how our own programs find the API. It lies in a file that only
+// this person can read, and is new each time the recorder starts.
+type Connection struct {
+	Port string `json:"port"`
+	Key  string `json:"key"`
+}
+
+const connectionFile = "connect.json"
+
+// ReadConnection returns the connection of the recorder that uses dir.
+func ReadConnection(dir string) (c Connection, err error) {
+	b, err := os.ReadFile(filepath.Join(dir, connectionFile))
+	if err == nil {
+		err = json.Unmarshal(b, &c)
+	}
+	return c, err
+}
+
+// Serve answers the window until stop is called.
+func (r *Recorder) Serve() (stop func(), err error) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		return nil, err
+	}
+	key := rand.Text()
+	path := filepath.Join(r.cfg.Dir, connectionFile)
+	if err := WriteFile(path, Connection{Port: port, Key: key}); err != nil {
+		return nil, errors.Join(err, l.Close())
+	}
+	server := &http.Server{
+		Handler:           guard(l.Addr().String(), key, r.routes()),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
+	go func() {
+		if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+			logError("api", err)
+		}
+	}()
+	return func() {
+		if err := errors.Join(server.Close(), os.Remove(path)); err != nil {
+			logError("api", err)
+		}
+	}, nil
+}
+
+// guard lets in only who knows the key. Command lines are private: other
+// people on this PC cannot read the file with the key, and web pages can
+// neither read it nor send the header. The check of Host stops a page whose
+// domain name points to this address.
+func guard(host, key string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.Host != host || subtle.ConstantTimeCompare([]byte(q.Header.Get(KeyHeader)), []byte(key)) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, q)
+	})
+}
+
+func (r *Recorder) routes() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /api/view", r.serveView)
+	m.HandleFunc("GET /api/live", r.serveLive)
+	m.HandleFunc("GET /api/status", r.serveStatus)
+	m.HandleFunc("POST /api/settings", r.serveSettings)
+	m.HandleFunc("POST /api/stop", r.serveStop)
+	m.HandleFunc("POST /api/trace", r.serveTrace)
+	m.HandleFunc("POST /api/network", r.serveNetwork)
+	return m
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		logError("api", err) // the window went away
+	}
+}
+
+// accept reads a small JSON body, or answers that it is wrong.
+func accept(w http.ResponseWriter, q *http.Request, v any) bool {
+	const largest = 1 << 20
+	if err := json.NewDecoder(http.MaxBytesReader(w, q.Body, largest)).Decode(v); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// parseSpan reads the time a view is asked for and refuses what would take too
+// much memory.
+func parseSpan(q *http.Request) (s span, ok bool) {
+	const day = 86_400_000
+	from, err1 := strconv.ParseInt(q.FormValue("from"), 10, 64)
+	step, err2 := strconv.ParseInt(q.FormValue("step"), 10, 64)
+	steps, err3 := strconv.Atoi(q.FormValue("n"))
+	ok = errors.Join(err1, err2, err3) == nil && from > 0 && step >= 1000 && step <= day && steps > 0 && steps <= 1000
+	return span{from, step, steps}, ok
+}
+
+func (r *Recorder) serveView(w http.ResponseWriter, q *http.Request) {
+	s, ok := parseSpan(q)
+	if !ok {
+		http.Error(w, "bad range", http.StatusBadRequest)
+		return
+	}
+	m := mode(q.FormValue("mode"))
+	if group := q.FormValue("key"); group != "" {
+		reply(w, r.members(s, m, group))
+		return
+	}
+	reply(w, r.view(s, m))
+}
+
+func (r *Recorder) serveLive(w http.ResponseWriter, q *http.Request) {
+	after, _ := strconv.ParseInt(q.FormValue("after"), 10, 64) // 0 is any
+	x, err := r.live(q.Context(), liveRequest{
+		after: after, mode: mode(q.FormValue("mode")), group: q.FormValue("key"), process: q.FormValue("proc"), threads: q.FormValue("cores") != "",
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusGatewayTimeout)
+		return
+	}
+	reply(w, x)
+}
+
+// status is everything the window shows besides the table and the graph.
+type status struct {
+	Now       int64    `json:"now"`
+	Distros   []string `json:"agents"`
+	VMUp      bool     `json:"wslUp"`
+	Events    []Event  `json:"events"`
+	Settings  Settings `json:"settings"`
+	Autostart bool     `json:"autostart"`
+	Traced    bool     `json:"traced"`
+	Bytes     int64    `json:"bytes"`
+	Oldest    int64    `json:"oldest"`
+}
+
+func (r *Recorder) serveStatus(w http.ResponseWriter, _ *http.Request) {
+	now := time.Now()
+	s := status{Now: now.UnixMilli(), Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On()}
+	s.Bytes, s.Oldest = r.store.Usage()
+	r.mu.Lock()
+	s.VMUp, s.Settings, s.Traced = r.vmUp, r.settings, now.Before(r.tracedUntil)
+	for name := range r.distros {
+		s.Distros = append(s.Distros, name)
+	}
+	for _, e := range r.events.list {
+		s.Events = append(s.Events, r.names.current(*e))
+	}
+	r.mu.Unlock()
+	reply(w, s)
+}
+
+func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {
+	var in struct {
+		Settings  *Settings `json:"settings"`
+		Autostart *bool     `json:"autostart"`
+	}
+	if !accept(w, q, &in) {
+		return
+	}
+	if in.Autostart != nil {
+		if err := r.cfg.Startup.Set(*in.Autostart); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	if in.Settings != nil {
+		r.change(*in.Settings)
+	}
+	r.serveStatus(w, q)
+}
+
+func (r *Recorder) change(s Settings) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.settings = s.limited(r.settings)
+	r.write(settingsFile, r.settings)
+	for _, d := range r.distros {
+		d.commands.Send(guardCommand(r.settings))
+	}
+}
+
+// serveTrace asks Windows, and so the person, for permission to see network
+// traffic by app.
+func (r *Recorder) serveTrace(w http.ResponseWriter, _ *http.Request) {
+	if r.cfg.TraceNetwork == nil || !r.cfg.TraceNetwork() {
+		http.Error(w, "Windows did not grant permission.", http.StatusForbidden)
+		return
+	}
+	log.Print("network trace started")
+	reply(w, struct{}{})
+}
+
+// serveNetwork takes in what the network trace has counted, by PID.
+func (r *Recorder) serveNetwork(w http.ResponseWriter, q *http.Request) {
+	var bytes map[uint32]uint64
+	if !accept(w, q, &bytes) {
+		return
+	}
+	r.mu.Lock()
+	r.tracedUntil = time.Now().Add(attention)
+	r.cfg.Windows.AddNetwork(bytes)
+	r.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}

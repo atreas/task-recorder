@@ -1,0 +1,38 @@
+name: Something is wrong
+description: A wrong number, a crash, or something that does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Screenshots and logs show what runs on your PC.** Remove what you do not want to be public.
+        Please report security problems privately, see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone else make it happen?
+      description: Does it also happen with `TaskRecorder.exe --demo`?
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of Task Recorder
+      description: Right-click TaskRecorder.exe, then Properties, Details
+    validations: { required: true }
+  - type: textarea
+    id: system
+    attributes:
+      label: Windows and WSL
+      description: The output of `winver`, and of `wsl --version` if it is about WSL
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "The last lines of `%LOCALAPPDATA%\\TaskRecorder\\recorder.log`"
+      render: text

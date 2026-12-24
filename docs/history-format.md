@@ -1,0 +1,67 @@
+# History format
+
+The history is a folder of small files, `%LOCALAPPDATA%\TaskRecorder\history`. The code is in [internal/history](../internal/history); [codec.go](../internal/history/codec.go) reads and writes the records.
+
+## Files
+
+One *segment* holds up to an hour of one *source*: `win` for Windows, or the name of a WSL distro.
+
+| Name | What it is |
+|---|---|
+| `<source>_<start>_live.seg` | being written, not compressed |
+| `<source>_<start>_<end>.raw.gz` | finished, every sample |
+| `<source>_<start>_<end>.min.gz` | the same time, one tick per minute |
+| `*.tmp` | half-written; removed at the next start |
+
+Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash. Files older than seven days are deleted. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`.
+
+## Records
+
+A segment is a list of records, and every number in it is an unsigned varint. A text is its length in bytes, then UTF-8.
+
+```
+record  = length  kind  body          length counts kind and body, at most 16 MB
+kind    = 'D' (definition) | 'T' (tick)
+```
+
+A reader stops at the first record that is damaged or cut off, and keeps everything before it. A crash therefore loses a few seconds at most.
+
+### Definition
+
+Introduces a process, once per segment. After that it is only an index.
+
+```
+D  index  PID  parentPID  start(ms)
+   name  program  command  folder  ownerKey  ownerName  chain  executable
+```
+
+The same index can be defined again when something about the process changed, such as its owner. The oldest files have no `executable`.
+
+### Tick
+
+What happened between two samples.
+
+```
+T  distance  length                   ms from the end of the previous tick; ms this one covers
+   n  total * n
+   m  entry * m
+   k  index * k                       processes that ended
+
+entry = (distance to the previous index << 5 | bits)  value for each bit that is set
+bits  = 1 CPU (µs) | 2 memory (KB) | 4 swap (KB) | 8 disk (bytes) | 16 network (bytes)
+```
+
+Entries are sorted by index, so the distances are small and most of them fit into one or two bytes. A process that did almost nothing is left out of the tick, and its use is carried over to the next one that has it. Thousands of tiny commands never use enough to get a definition; they still count in the totals.
+
+### Totals
+
+| Source | In this order |
+|---|---|
+| `win` | CPU µs, memory KB, disk bytes, network bytes, installed memory KB, processor threads, disk busy in 1/100 % |
+| distro | CPU µs, memory KB, disk bytes, network bytes, memory of the VM KB, its threads, swap KB, size of the swap KB, swap traffic in bytes |
+
+In the one-minute copy of `win`, the highest second of the first four stands behind the first six, and disk busy comes last. The oldest files of `win` have no disk busy.
+
+## Why not SQLite?
+
+A graph reads nearly all values of a stretch of time, in order, and nothing is ever changed. That needs no index and no transactions, only a small format. The reader and the writer fit in one short file without a dependency, an hour of Windows takes 0.3 to 0.8 MB on a busy PC, and any file can be deleted without harming the others.

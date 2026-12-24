@@ -1,0 +1,269 @@
+<ResourceDictionary
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:t="clr-namespace:TaskRecorder.Theme"
+>
+  <!-- Text -->
+  <Style TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+  </Style>
+  <Style x:Key="DimText" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Dim}" />
+  </Style>
+  <Style x:Key="Heading" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style x:Key="FocusRing">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="-1" RadiusX="5" RadiusY="5" Stroke="{x:Static t:Palette.Focus}" StrokeThickness="2" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Buttons -->
+  <ControlTemplate x:Key="ButtonTemplate" TargetType="ButtonBase">
+    <Border
+      x:Name="face"
+      Padding="{TemplateBinding Padding}"
+      Background="{TemplateBinding Background}"
+      BorderBrush="{TemplateBinding BorderBrush}"
+      BorderThickness="{TemplateBinding BorderThickness}"
+      CornerRadius="5"
+    >
+      <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Hover}" />
+      </Trigger>
+      <Trigger Property="ToggleButton.IsChecked" Value="True">
+        <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Selected}" />
+        <Setter TargetName="face" Property="BorderBrush" Value="{x:Static t:Palette.SelectedEdge}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="face" Property="Opacity" Value="0.5" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+  <Style x:Key="AnyButton" TargetType="ButtonBase">
+    <Setter Property="Template" Value="{StaticResource ButtonTemplate}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="BorderBrush" Value="{x:Static t:Palette.Edge}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+  </Style>
+  <Style BasedOn="{StaticResource AnyButton}" TargetType="Button" />
+  <Style BasedOn="{StaticResource AnyButton}" TargetType="ToggleButton" />
+  <Style BasedOn="{StaticResource AnyButton}" TargetType="RadioButton">
+    <Setter Property="Margin" Value="0,0,4,0" />
+  </Style>
+  <Style x:Key="PrimaryButton" BasedOn="{StaticResource AnyButton}" TargetType="Button">
+    <Setter Property="Background" Value="{x:Static t:Palette.Selected}" />
+    <Setter Property="BorderBrush" Value="{x:Static t:Palette.SelectedEdge}" />
+  </Style>
+  <Style x:Key="StopButton" BasedOn="{StaticResource AnyButton}" TargetType="Button">
+    <Setter Property="BorderBrush" Value="{x:Static t:Palette.Danger}" />
+    <Setter Property="Foreground" Value="{x:Static t:Palette.DangerInk}" />
+  </Style>
+
+  <Style x:Key="Chip" BasedOn="{StaticResource AnyButton}" TargetType="ToggleButton">
+    <Setter Property="Margin" Value="0,0,6,0" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border
+            x:Name="face"
+            Padding="7,5,7,6"
+            Background="Transparent"
+            BorderBrush="{x:Static t:Palette.Edge}"
+            BorderThickness="1"
+            CornerRadius="5"
+          >
+            <ContentPresenter x:Name="content" Opacity="0.45" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Hover}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="content" Property="Opacity" Value="1" />
+              <Setter TargetName="face" Property="BorderBrush" Value="{x:Static t:Palette.StrongEdge}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Input -->
+  <Style TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style TargetType="TextBox">
+    <Setter Property="Background" Value="{x:Static t:Palette.Well}" />
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="CaretBrush" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="BorderBrush" Value="{x:Static t:Palette.Edge}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style TargetType="ContextMenu">
+    <Setter Property="Foreground" Value="Black" />
+  </Style>
+
+  <!-- Scroll bars -->
+  <Style x:Key="ScrollThumb" TargetType="Thumb">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Border Margin="2" Background="{x:Static t:Palette.Thumb}" CornerRadius="4" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Grid Background="Transparent">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Thumb>
+                <Thumb MinHeight="28" Style="{StaticResource ScrollThumb}" />
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Lists -->
+  <Style x:Key="ColumnHeader" TargetType="GridViewColumnHeader">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Dim}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="GridViewColumnHeader">
+          <Grid>
+            <Border x:Name="face" Padding="8,5" Background="Transparent" BorderBrush="{x:Static t:Palette.Line}" BorderThickness="0,0,0,1">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+            </Border>
+            <Thumb x:Name="PART_HeaderGripper" Width="8" HorizontalAlignment="Right" Cursor="SizeWE">
+              <Thumb.Template>
+                <ControlTemplate>
+                  <Border Background="Transparent" />
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Hover}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="AnyRow" TargetType="ListBoxItem">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+    <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+  </Style>
+  <Style x:Key="GroupRow" BasedOn="{StaticResource AnyRow}" TargetType="ListViewItem">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListViewItem">
+          <Border x:Name="face" Background="Transparent" BorderBrush="{x:Static t:Palette.Line}" BorderThickness="0,0,0,1">
+            <GridViewRowPresenter Height="30" VerticalAlignment="Stretch" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Hover}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Selected}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="ProcessRow" BasedOn="{StaticResource AnyRow}" TargetType="ListBoxItem">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="face" Height="26" Padding="4,0" Background="Transparent" CornerRadius="4">
+            <ContentPresenter VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Hover}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Selected}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <DataTemplate x:Key="NameCell">
+    <DockPanel VerticalAlignment="Center">
+      <Image Width="20" Height="20" Margin="2,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Icon}" />
+      <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Spoken}">
+        <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run
+          Foreground="{x:Static t:Palette.Dim}"
+          Text="{Binding About, Mode=OneWay}"
+        />
+      </TextBlock>
+    </DockPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="ProcessCell">
+    <DockPanel ToolTip="{Binding Spoken}">
+      <Image
+        Width="16"
+        Height="16"
+        Margin="0,0,8,0"
+        DockPanel.Dock="Left"
+        RenderOptions.BitmapScalingMode="HighQuality"
+        Source="{Binding Icon}"
+      />
+      <TextBlock Margin="8,0,2,0" DockPanel.Dock="Right" Text="{Binding Value}" />
+      <TextBlock TextTrimming="CharacterEllipsis">
+        <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run
+          FontSize="11.5"
+          Foreground="{x:Static t:Palette.Faint}"
+          Text="{Binding About, Mode=OneWay}"
+        />
+      </TextBlock>
+    </DockPanel>
+  </DataTemplate>
+
+  <!-- Windows -->
+  <Style x:Key="AnyWindow" TargetType="Window">
+    <Setter Property="Background" Value="{x:Static t:Palette.Page}" />
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="FontFamily" Value="Segoe UI" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="UseLayoutRounding" Value="True" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+    <Setter Property="Icon" Value="/TaskRecorder;component/app.ico" />
+  </Style>
+  <Style x:Key="Dialog" BasedOn="{StaticResource AnyWindow}" TargetType="Window">
+    <Setter Property="Background" Value="{x:Static t:Palette.Card}" />
+    <Setter Property="ResizeMode" Value="NoResize" />
+    <Setter Property="ShowInTaskbar" Value="False" />
+  </Style>
+</ResourceDictionary>
