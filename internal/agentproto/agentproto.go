@@ -21,10 +21,13 @@ const Program = "tr-agent"
 // ClockTick is the unit in which Linux tells when a process has started.
 const ClockTick = 10 * time.Millisecond
 
+// Boot is the first message. Its ID is another one each time the VM starts.
+type Boot struct{ ID string }
+
 // Process introduces a process, or describes it again after it has changed.
 type Process struct {
 	PID, PPID int
-	Start     uint64 // clock ticks after the VM has booted
+	Start     uint64 // clock ticks after the VM has booted; with the PID it is unique until the next boot
 	Name      string
 	Cwd       string
 	GitRoot   string
@@ -88,6 +91,8 @@ func Write(w io.Writer, message any) {
 		fmt.Fprintf(w, "P\t%d\t%d\t%d\t%d\t%d\t%d\n", m.PID, m.CPU, m.Mem, m.Swap, m.Disk, m.Net)
 	case *VM:
 		fmt.Fprintf(w, "V\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", m.CPU, m.MemTotal, m.MemUsed, m.SwapTotal, m.SwapUsed, m.SwapIO, m.Disk, m.Net, m.Threads, m.OOMKills)
+	case Boot:
+		fmt.Fprintf(w, "B\t%s\n", m.ID)
 	case Gone:
 		fmt.Fprintf(w, "X\t%d\n", m.PID)
 	case OOM:
@@ -117,6 +122,8 @@ func Parse(line string) any {
 	case kind == "V" && n == 11:
 		return &VM{CPU: f.uint(1), MemTotal: f.uint(2), MemUsed: f.uint(3), SwapTotal: f.uint(4), SwapUsed: f.uint(5),
 			SwapIO: f.uint(6), Disk: f.uint(7), Net: f.uint(8), Threads: f.uint(9), OOMKills: f.uint(10)}
+	case kind == "B" && n == 2:
+		return Boot{ID: f[1]}
 	case kind == "X" && n == 2:
 		return Gone{PID: int(f.uint(1))}
 	case kind == "O" && n == 3:

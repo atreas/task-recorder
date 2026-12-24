@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -55,7 +56,13 @@ func main() {
 	go g.run()
 	running := make(chan []string)
 	go watchTitles(running, out)
+	out.say(agentproto.Boot{ID: bootID()})
 	run(out, &every, running)
+}
+
+func bootID() string {
+	b, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	return strings.TrimSpace(string(b))
 }
 
 func run(out *output, every *atomic.Int64, sessions chan<- []string) {
@@ -115,7 +122,11 @@ func keepResponsive() {
 	debug.SetGCPercent(50)
 	syscall.Mlockall(current | future | onFault)
 	os.WriteFile("/proc/self/oom_score_adj", []byte("-1000"), 0)
-	syscall.Setpriority(syscall.PRIO_PROCESS, 0, -10)
+	for range 2 { // each thread has its own priority, and passes it on to those it starts meanwhile
+		for thread := range processes("/proc/self/task") {
+			syscall.Setpriority(syscall.PRIO_PROCESS, thread, -10)
+		}
+	}
 	var files syscall.Rlimit
 	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &files) == nil {
 		files.Cur = files.Max // a file stays open for each process

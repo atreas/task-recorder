@@ -10,12 +10,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atreas/task-recorder/internal/agentproto"
 )
 
 func TestSplitStat(t *testing.T) {
@@ -108,6 +111,45 @@ func TestTransferredSurvivesDamage(t *testing.T) {
 	}
 	if _, ok := transferred([]byte{0, 0, 0, 0, 0, 0}); ok {
 		t.Error("accepted an attribute without a length")
+	}
+}
+
+func TestTraffic(t *testing.T) {
+	devices := []byte(`Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 9000 1 0 0 0 0 0 0 9000 1 0 0 0 0 0 0
+  eth0: 100 1 0 0 0 0 0 0 20 1 0 0 0 0 0 0
+  eth1:3000 1 0 0 0 0 0 0 400 1 0 0 0 0 0 0
+ veth12: 7000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0
+docker0: 7000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0
+`)
+	if got := traffic(devices); got != 3520 {
+		t.Errorf("%d bytes, want 3520", got)
+	}
+}
+
+func TestVictims(t *testing.T) {
+	const (
+		old       = "<3>[ 10.1] Out of memory: Killed process 11 (old) total-vm:9kB, anon-rss:8kB, file-rss:0kB, UID:0\n"
+		chrome    = "<3>[ 99.1] Out of memory: Killed process 4242 (chrome) total-vm:1460kB, anon-rss:512kB, file-rss:4kB, shmem-rss:0kB, UID:1000 pgtables:7kB oom_score_adj:300\n"
+		relay     = "<3>[ 99.2] Out of memory: Killed process 43 (Relay(42)) total-vm:9kB, anon-rss:1kB, file-rss:0kB, UID:0\n"
+		container = "<3>[ 99.3] Memory cgroup out of memory: Killed process 77 (java) total-vm:99kB, anon-rss:64kB, file-rss:0kB, UID:999\n"
+		other     = "<4>[ 99.4] oom_reaper: reaped process 4242 (chrome), now anon-rss:0kB, file-rss:0kB, shmem-rss:0kB\n"
+	)
+	for name, c := range map[string]struct {
+		log  string
+		n    int
+		want []agentproto.OOM
+	}{
+		"only the new ones":      {old + chrome + other + relay, 2, []agentproto.OOM{{Name: "chrome", Mem: 512}, {Name: "Relay(42)", Mem: 1}}},
+		"a container's limit":    {old + container + other, 1, nil},
+		"both":                   {old + chrome + container, 2, []agentproto.OOM{{Name: "chrome", Mem: 512}}},
+		"the log has moved on":   {other, 1, []agentproto.OOM{{Name: "a process"}}},
+		"more than it remembers": {chrome, 5, []agentproto.OOM{{Name: "chrome", Mem: 512}}},
+	} {
+		if got := victims([]byte(c.log), c.n); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
 	}
 }
 

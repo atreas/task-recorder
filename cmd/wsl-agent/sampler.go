@@ -131,7 +131,8 @@ func (s *sampler) sample() {
 	s.settle()
 }
 
-// processes yields the PIDs in a proc file system.
+// processes yields the PIDs in a proc file system, or the threads in a folder
+// called task.
 func processes(root string) func(yield func(pid int) bool) {
 	return func(yield func(int) bool) {
 		dir, err := os.Open(root)

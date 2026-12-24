@@ -34,26 +34,30 @@ func (s *sampler) vm() {
 			v.Disk += (number(f[5]) + number(f[9])) * sector
 		}
 	}
-	for _, line := range lines(s.file(s.root + "/net/dev")) {
-		if rest, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("eth0:")); ok {
-			if f := bytes.Fields(rest); len(f) > 8 {
-				v.Net = number(f[0]) + number(f[8])
-			}
-		}
-	}
+	v.Net = traffic(s.file(s.root + "/net/dev"))
 	agentproto.Write(s.out, &v)
 	if s.oomKills != unknown && v.OOMKills > s.oomKills {
-		for _, m := range lastKills(int(v.OOMKills - s.oomKills)) {
+		for _, m := range victims(kernelLog(), int(v.OOMKills-s.oomKills)) {
 			agentproto.Write(s.out, m)
 		}
 	}
 	s.oomKills = v.OOMKills
 }
 
-var killed = regexp.MustCompile(`Killed process \d+ \(([^)]*)\).*?anon-rss:(\d+)kB`)
+// traffic adds up what the network adapters have received and sent. There is
+// one, or one for each of those of Windows if WSL mirrors them.
+func traffic(devices []byte) (sum uint64) {
+	for _, line := range lines(devices) {
+		name, counters, _ := bytes.Cut(bytes.TrimSpace(line), []byte{':'})
+		if f := bytes.Fields(counters); len(f) > 8 && bytes.HasPrefix(name, []byte("eth")) {
+			sum += number(f[0]) + number(f[8])
+		}
+	}
+	return sum
+}
 
-// lastKills finds the last n victims of the OOM killer in the kernel's log.
-func lastKills(n int) []agentproto.OOM {
+// kernelLog returns the last messages of the kernel.
+func kernelLog() []byte {
 	const readAll, bufferSize = 3, 10 // actions of syslog(2)
 	size, _ := syscall.Klogctl(bufferSize, nil)
 	if size <= 0 || size > 16<<20 {
@@ -61,13 +65,23 @@ func lastKills(n int) []agentproto.OOM {
 	}
 	log := make([]byte, size)
 	length, _ := syscall.Klogctl(readAll, log)
-	found := killed.FindAllSubmatch(log[:max(0, length)], -1)
-	if len(found) == 0 {
+	return log[:max(0, length)]
+}
+
+var killed = regexp.MustCompile(`(?m)^(.*)Killed process \d+ \((.*?)\) total-vm:.*?anon-rss:(\d+)kB`)
+
+// victims looks at the last n processes that the kernel has stopped to get
+// memory back, and returns those for which the whole VM had run out of it. For
+// the others only a container had reached its own limit.
+func victims(log []byte, n int) (kills []agentproto.OOM) {
+	found := killed.FindAllSubmatch(log, -1)
+	if len(found) == 0 { // other messages have pushed them out
 		return []agentproto.OOM{{Name: "a process"}}
 	}
-	var kills []agentproto.OOM
 	for _, m := range found[max(0, len(found)-n):] {
-		kills = append(kills, agentproto.OOM{Name: redact.Clip(string(m[1]), 40), Mem: number(m[2])})
+		if !bytes.Contains(m[1], []byte("Memory cgroup")) {
+			kills = append(kills, agentproto.OOM{Name: redact.Clip(string(m[2]), 40), Mem: number(m[3])})
+		}
 	}
 	return kills
 }
