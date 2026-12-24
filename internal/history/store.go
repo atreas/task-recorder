@@ -17,9 +17,8 @@ const (
 	flushEvery    = 5 // ticks
 	clockSlack    = int64(time.Minute / time.Millisecond)
 
-	// MaxBytes and MaxAge limit how much history is kept.
-	MaxBytes = 500 << 20
-	MaxAge   = 7 * 24 * time.Hour
+	maxBytes = 500 << 20 // of all files together
+	maxAge   = 7 * 24 * time.Hour
 )
 
 // Store writes history and keeps it within its limits.
@@ -29,9 +28,9 @@ type Store struct {
 	maxAge   time.Duration
 	onError  func(error)
 
-	mu    sync.Mutex
-	live  map[string]*segment
-	clock clock // of the ticks
+	mu     sync.Mutex
+	live   map[string]*segment
+	cutoff int64 // what has ended before is too old; Unix time in ms
 
 	tidying sync.Mutex // taken before mu
 	pending sync.WaitGroup
@@ -61,21 +60,16 @@ func Open(dir string, onError func(error)) (*Store, error) {
 	for _, p := range temporary {
 		os.Remove(p)
 	}
-	s := &Store{dir: dir, live: map[string]*segment{}, maxBytes: MaxBytes, maxAge: MaxAge, onError: onError}
-	for _, f := range list(dir) {
-		s.clock.believed = max(s.clock.believed, f.latest())
-	}
-	s.clock.believed = min(s.clock.believed, time.Now().UnixMilli()) // one may come from a wrong clock
+	s := &Store{dir: dir, live: map[string]*segment{}, maxBytes: maxBytes, maxAge: maxAge, onError: onError}
 	s.tidy()
 	return s, nil
 }
 
-// Now is the time that the store goes by: that of the newest tick, unless the
-// clock of the PC has jumped a short while ago.
-func (s *Store) Now() time.Time {
+// Cutoff returns the time before which nothing is kept.
+func (s *Store) Cutoff() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return time.UnixMilli(s.clock.believed)
+	return time.UnixMilli(s.cutoff)
 }
 
 // Append writes one tick of a source: its totals, the processes that changed
@@ -85,7 +79,6 @@ func (s *Store) Now() time.Time {
 func (s *Store) Append(source string, t *Tick, changed, gone []*Tracked, all iter.Seq[*Tracked]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.clock.look(t.End)
 	for _, g := range s.live { // also of the other sources: a distro may never come back
 		if t.End-g.start >= segmentLength || g.source == source && t.End < g.w.lastEnd-clockSlack {
 			s.rotate(g)
@@ -217,12 +210,12 @@ func (s *Store) Usage() (bytes, oldest int64) {
 }
 
 // prune deletes what is too old, and the oldest while there is too much. Files
-// with every tick go before the one-minute copies. A file from the future was
-// written while the clock was wrong, and would otherwise stay until then.
+// with every tick go before the one-minute copies.
 func (s *Store) prune() {
-	now, maxAge := s.Now().UnixMilli(), s.maxAge.Milliseconds()
 	s.mu.Lock()
 	files := slices.DeleteFunc(list(s.dir), func(f file) bool { return s.isLive(f.path) })
+	oldest := lastHour(files, time.Now().UnixMilli()) - s.maxAge.Milliseconds()
+	s.cutoff = oldest
 	s.mu.Unlock()
 	var total int64
 	for _, f := range files {
@@ -230,10 +223,26 @@ func (s *Store) prune() {
 	}
 	for _, minute := range []bool{false, true} {
 		for _, f := range files {
-			outdated := f.latest() < now-maxAge || f.start > now+maxAge
-			if f.minute == minute && (outdated || total > s.maxBytes) && os.Remove(f.path) == nil {
+			if f.minute == minute && (f.latest() < oldest || total > s.maxBytes) && os.Remove(f.path) == nil {
 				total -= f.size
 			}
 		}
 	}
+}
+
+// lastHour returns when the last full hour of recording began, or 0 if there is
+// less. The age of a file is counted from there and not from the clock of the
+// PC, which can be wrong by days for a while: that must not cost the history.
+// What lies in the future comes from such a while and does not count.
+func lastHour(files []file, now int64) int64 {
+	recorded := map[string]int64{} // ms, by source
+	for _, f := range slices.Backward(files) {
+		if !f.minute || f.end > now { // every segment has one of these
+			continue
+		}
+		if recorded[f.source] += f.end - f.start; recorded[f.source] >= segmentLength {
+			return f.start
+		}
+	}
+	return 0
 }

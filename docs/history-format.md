@@ -13,7 +13,9 @@ One *segment* holds up to an hour of one *source*: `@win` for Windows, or the na
 | `<source>_<start>_<end>.min.gz` | the same time, one tick per minute |
 | `*.tmp` | half-written; removed at the next start |
 
-Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash, and only then is the live file removed. For a moment all three can be there, so a reader takes one form of each segment. Files older than seven days are deleted. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`. What is too old is judged by the ticks that come in, and a jump of the PC's clock only counts after an hour, so that a wrong clock does not cost the history.
+Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash, and only then is the live file removed. For a moment all three can be there, so a reader takes one form of each segment.
+
+Files older than seven days are deleted. Their age is counted from the last full hour that was recorded, not from the clock of the PC: a clock that is wrong for a while must not cost the history. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`.
 
 ## Records
 

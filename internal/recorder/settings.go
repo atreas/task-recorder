@@ -12,8 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/atreas/task-recorder/internal/history"
 )
 
 // Settings are the choices the person makes in the window.
@@ -120,8 +118,8 @@ func (r *Recorder) restore() {
 // forget drops the names and events that nothing in the history is about any
 // more; r.mu is held.
 func (r *Recorder) forget() {
-	const remember = history.MaxAge + 24*time.Hour
-	before := r.store.Now().Add(-remember)
+	const longer = 24 * time.Hour // than the history itself
+	before := r.store.Cutoff().Add(-longer)
 	r.names.forget(before)
 	r.events.forget(before)
 }

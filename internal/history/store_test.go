@@ -266,36 +266,74 @@ func TestALateSourceDoesNotDisturbTheOthers(t *testing.T) {
 }
 
 func TestAWrongClockDeletesNothing(t *testing.T) {
-	const day = 24 * 60 * minute
-	s := open(t, t.TempDir())
+	const hour, day = 60, 24 * 60
+	type stretch struct {
+		start, length int64 // in minutes, from now
+		kept          bool
+	}
 	now := time.Now().UnixMilli()
-	starts := func(ahead int64) (all []int64) { // of the files, after a tick at that time
-		s.Append(Windows, &Tick{End: now + ahead, Length: tickLength}, nil, nil, nobody)
-		s.pending.Wait()
-		for _, f := range list(s.dir) {
-			if !f.minute {
-				all = append(all, f.start-now+tickLength)
+	for name, runs := range map[string][][]stretch{ // of the recorder; the clock jumps between two stretches
+		"set ahead twice":            {{{-20 * day, 3 * hour, true}, {-19 * day, 1, true}, {-11 * day, 10, true}}, {{-20*day + 4*hour, 10, true}}},
+		"behind at the start":        {{{30 * day, 3 * hour, true}}, {{-20, 10, true}}},
+		"a moment after a holiday":   {{{-20 * day, 3 * hour, true}}, {{-10 * day, 45, true}}},
+		"an hour after a holiday":    {{{-20 * day, 3 * hour, false}}, {{-10 * day, 45, true}}, {{-9 * day, 15, true}}},
+		"a long day after a holiday": {{{-20 * day, 3 * hour, false}}, {{-10 * day, 8 * hour, true}}},
+	} {
+		dir := t.TempDir()
+		for _, run := range runs {
+			s := open(t, dir)
+			for _, x := range run {
+				for i := range x.length {
+					s.Append(Windows, &Tick{End: now + (x.start+i+1)*minute, Length: minute}, nil, nil, nobody)
+				}
+				s.pending.Wait()
+			}
+			s.Close()
+		}
+		for _, x := range slices.Concat(runs...) {
+			var left int64
+			for _, f := range list(dir) {
+				if from := now + x.start*minute; f.minute && from <= f.start && f.end <= from+x.length*minute {
+					left += (f.end - f.start) / minute
+				}
+			}
+			if x.kept && left != x.length || !x.kept && left != 0 {
+				t.Errorf("%s: %d of %d minutes are left", name, left, x.length)
 			}
 		}
-		return all
 	}
-	starts(0)
-	if got := starts(9 * day); !slices.Equal(got, []int64{0, 9 * day}) {
-		t.Errorf("a wrong clock has left files from %v", got)
+}
+
+func TestLastHour(t *testing.T) {
+	const hour, day = 60 * minute, 24 * 60 * minute
+	const now = 100 * day
+	type piece struct {
+		source         string
+		start, minutes int64 // the start is relative to now
 	}
-	starts(minute) // the clock was corrected
-	s.Close()
-	s = open(t, s.dir)
-	if got := starts(2 * minute); !slices.Equal(got, []int64{0, minute, 2 * minute}) {
-		t.Errorf("after a restart there are files from %v", got)
+	for name, c := range map[string]struct {
+		pieces []piece
+		want   int64 // relative to now
+	}{
+		"nothing":                     {nil, -now},
+		"less than an hour":           {[]piece{{"a", -2 * hour, 59}}, -now},
+		"in one piece":                {[]piece{{"a", -9 * hour, 60}, {"a", -2 * hour, 60}}, -2 * hour},
+		"in three pieces":             {[]piece{{"a", -9 * hour, 60}, {"a", -5 * hour, 20}, {"a", -3 * hour, 20}, {"a", -hour, 20}}, -5 * hour},
+		"not by adding up sources":    {[]piece{{"a", -9 * hour, 60}, {"a", -hour, 40}, {"b", -hour, 40}}, -9 * hour},
+		"not held back by old source": {[]piece{{"b", -30 * day, 60}, {"a", -2 * hour, 60}}, -2 * hour},
+		"not in the future":           {[]piece{{"a", -9 * hour, 60}, {"a", day, 60}}, -9 * hour},
+	} {
+		var files []file
+		for _, p := range c.pieces {
+			f := file{source: p.source, start: now + p.start, end: now + p.start + p.minutes*minute}
+			copied := f
+			copied.minute = true
+			files = append(files, f, copied)
+		}
+		if got := lastHour(files, now) - now; got != c.want {
+			t.Errorf("%s: %d hours, want %d", name, got/hour, c.want/hour)
+		}
 	}
-	for i := range int64(3) { // now it is really that late
-		starts(9*day + i*50*minute)
-	}
-	if got := starts(9*day + 200*minute); got[0] < 9*day {
-		t.Errorf("what is too old stays: %v", got)
-	}
-	s.Close()
 }
 
 func TestLeftoverLiveFileIsNotCountedTwice(t *testing.T) {
@@ -325,14 +363,14 @@ func TestPruneDropsOldAndOversize(t *testing.T) {
 	now := time.Now()
 	add := func(age time.Duration, suffix string, size int) string {
 		end := now.Add(-age).UnixMilli()
-		p := filepath.Join(dir, fmt.Sprintf("%s_%d_%d%s", Windows, end-1000, end, suffix))
+		p := filepath.Join(dir, fmt.Sprintf("%s_%d_%d%s", Windows, end-segmentLength, end, suffix))
 		if err := os.WriteFile(p, make([]byte, size), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
 	const day = 24 * time.Hour
-	old, big := add(9*day, minuteSuffix, 10), add(2*day, fullSuffix, 900)
+	old, big := add(10*day, minuteSuffix, 10), add(2*day, fullSuffix, 900)
 	small, fresh := add(2*day, minuteSuffix, 100), add(time.Hour, fullSuffix, 500)
 	s := open(t, dir)
 	s.maxBytes = 700

@@ -61,14 +61,21 @@ func TestNamesAreForgottenWhileItRuns(t *testing.T) {
 	r.names.session("old", boot)
 	r.names.containers["old"] = &label{Name: "shop-db", Seen: boot.UnixMilli()}
 	r.events.happened(outOfMem, boot.UnixMilli(), 2, "WSL out of memory", nil)
-	for day := range 9 {
+	now := boot
+	for day := range 10 {
 		if len(r.names.sessions) != 1 || len(r.names.containers) != 1 || len(r.events.list) != 1 {
 			t.Fatalf("forgotten on day %d", day)
 		}
-		now := boot.Add(time.Duration(day) * 24 * time.Hour)
-		r.Step(now)
-		r.Step(now.Add(time.Hour)) // until then a jump of the clock could be a mistake
+		now = boot.Add(time.Duration(day) * 24 * time.Hour)
+		for range 130 {
+			now = now.Add(time.Minute)
+			r.Step(now)
+		}
 	}
+	for give := time.Now().Add(9 * time.Second); r.store.Cutoff().Before(boot.Add(25*time.Hour)) && time.Now().Before(give); {
+		time.Sleep(time.Millisecond) // the last file is finished on another goroutine
+	}
+	r.Step(now.Add(time.Minute))
 	if len(r.names.sessions) != 0 || len(r.names.containers) != 0 || len(r.events.list) != 0 {
 		t.Errorf("sessions %v, containers %v, %d events", r.names.sessions, r.names.containers, len(r.events.list))
 	}
