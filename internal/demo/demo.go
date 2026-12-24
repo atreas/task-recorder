@@ -47,6 +47,7 @@ func Run(r *recorder.Recorder, w *World, stop <-chan struct{}) {
 			at = at.Add(fineStep)
 		}
 	}
+	tick(time.Now()) // or it would count as stuck, if all this has taken long
 	go func() {
 		t := time.NewTicker(liveStep)
 		defer t.Stop()

@@ -75,7 +75,8 @@ func (t *table) find(name string) *group {
 
 // The whole program except for the measuring and the window.
 func TestRecordingFromEndToEnd(t *testing.T) {
-	dir, now := t.TempDir(), time.Now()
+	const writing = 10 * time.Second // as if it took that long to write the past
+	dir, now := t.TempDir(), time.Now().Add(-writing)
 	w := NewWorld(now)
 	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &Startup{}, Containers: Containers})
 	if err != nil {
@@ -193,7 +194,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	t.Run("the last minute of each thread", func(t *testing.T) {
 		var ticks []thread
 		a.call(http.MethodGet, "/api/threads", nil, &ticks)
-		if len(ticks) < 30 || len(ticks[0].Loads) != threads || now.UnixMilli()-ticks[0].End < 60_000 {
+		if len(ticks) < 30 || len(ticks[0].Loads) != threads || ticks[len(ticks)-1].End-ticks[0].End < 60_000 {
 			t.Errorf("%d ticks: %+v", len(ticks), ticks)
 		}
 	})
