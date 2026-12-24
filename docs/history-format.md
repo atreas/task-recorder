@@ -13,7 +13,7 @@ One *segment* holds up to an hour of one *source*: `@win` for Windows, or the na
 | `<source>_<start>_<end>.min.gz` | the same time, one tick per minute |
 | `*.tmp` | half-written; removed at the next start |
 
-Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash, and only then is the live file removed. For a moment all three can be there, so a reader takes one form of each segment. Files older than seven days are deleted. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`.
+Times are Unix milliseconds. The two finished copies are made when a segment ends, or at the next start after a crash, and only then is the live file removed. For a moment all three can be there, so a reader takes one form of each segment. Files older than seven days are deleted. If the folder is above 500 MB, the oldest `.raw.gz` files go first, then the oldest `.min.gz`. What is too old is judged by the ticks that come in, and a jump of the PC's clock only counts after an hour, so that a wrong clock does not cost the history.
 
 ## Records
 
@@ -33,7 +33,10 @@ Introduces a process, once per segment. After that it is only an index.
 ```
 D  index  PID  parentPID  start(ms)
    name  program  command  folder  ownerKey  ownerName  chain  executable
+   startID                            may be absent
 ```
+
+The start of a process inside WSL is an estimate, because the clocks of the two systems differ, and another one each time the agent starts. There `startID` identifies the process: a hash of the boot ID of Linux in the upper 32 bits, and the start in ticks of 10 ms since then in the lower ones. On Windows it is 0, and the start is exact.
 
 The same index can be defined again when something about the process changed, such as its owner.
 
@@ -46,12 +49,15 @@ T  distance  length                   ms from the end of the previous tick; ms t
    n  total * n
    m  entry * m
    k  index * k                       processes that ended
+   (index  ran)*                      only in one-minute copies, up to the end of the record
 
 entry = (distance to the previous index << 5 | bits)  value for each bit that is set
 bits  = 1 CPU (µs) | 2 memory (KB) | 4 swap (KB) | 8 disk (bytes) | 16 network (bytes)
 ```
 
 Entries are sorted by index, so the distances are small and most of them fit into one or two bytes. A process that did almost nothing is left out of the tick, and its use is carried over to the next one that has it. Thousands of tiny commands never use enough to get a definition; they still count in the totals.
+
+In a one-minute copy, a process that was there for less than the whole minute is listed with the ms it ran. Without that, everything that ran at some time in the minute would seem to have run side by side.
 
 ### Totals
 

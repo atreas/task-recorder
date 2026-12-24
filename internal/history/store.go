@@ -29,8 +29,9 @@ type Store struct {
 	maxAge   time.Duration
 	onError  func(error)
 
-	mu   sync.Mutex
-	live map[string]*segment
+	mu    sync.Mutex
+	live  map[string]*segment
+	clock clock // of the ticks
 
 	tidying sync.Mutex // taken before mu
 	pending sync.WaitGroup
@@ -61,8 +62,20 @@ func Open(dir string, onError func(error)) (*Store, error) {
 		os.Remove(p)
 	}
 	s := &Store{dir: dir, live: map[string]*segment{}, maxBytes: MaxBytes, maxAge: MaxAge, onError: onError}
+	for _, f := range list(dir) {
+		s.clock.believed = max(s.clock.believed, f.latest())
+	}
+	s.clock.believed = min(s.clock.believed, time.Now().UnixMilli()) // one may come from a wrong clock
 	s.tidy()
 	return s, nil
+}
+
+// Now is the time that the store goes by: that of the newest tick, unless the
+// clock of the PC has jumped a short while ago.
+func (s *Store) Now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.UnixMilli(s.clock.believed)
 }
 
 // Append writes one tick of a source: its totals, the processes that changed
@@ -72,11 +85,13 @@ func Open(dir string, onError func(error)) (*Store, error) {
 func (s *Store) Append(source string, t *Tick, changed, gone []*Tracked, all iter.Seq[*Tracked]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g := s.live[source]
-	if g != nil && (t.End-g.start >= segmentLength || t.End < g.w.lastEnd-clockSlack) {
-		s.rotate(g)
-		g = nil
+	s.clock.look(t.End)
+	for _, g := range s.live { // also of the other sources: a distro may never come back
+		if t.End-g.start >= segmentLength || g.source == source && t.End < g.w.lastEnd-clockSlack {
+			s.rotate(g)
+		}
 	}
+	g := s.live[source]
 	if g == nil {
 		var err error
 		if g, err = s.begin(source, t.End-t.Length); err != nil {
@@ -109,10 +124,8 @@ func (s *Store) Append(source string, t *Tick, changed, gone []*Tracked, all ite
 	}
 	slices.SortFunc(t.Entries, func(a, b Entry) int { return cmp.Compare(a.Index, b.Index) })
 	g.w.tick(t)
-	if g.ticks++; g.ticks%flushEvery == 0 {
-		if err := g.w.flush(); err != nil {
-			s.onError(err)
-		}
+	if g.ticks++; g.ticks%flushEvery == 0 && g.w.flush() != nil {
+		s.rotate(g) // it cannot go on; the next tick starts a new one
 	}
 }
 
@@ -204,20 +217,21 @@ func (s *Store) Usage() (bytes, oldest int64) {
 }
 
 // prune deletes what is too old, and the oldest while there is too much. Files
-// with every tick go before the one-minute copies.
+// with every tick go before the one-minute copies. A file from the future was
+// written while the clock was wrong, and would otherwise stay until then.
 func (s *Store) prune() {
+	now, maxAge := s.Now().UnixMilli(), s.maxAge.Milliseconds()
 	s.mu.Lock()
-	files := list(s.dir)
-	files = slices.DeleteFunc(files, func(f file) bool { return s.isLive(f.path) })
+	files := slices.DeleteFunc(list(s.dir), func(f file) bool { return s.isLive(f.path) })
 	s.mu.Unlock()
 	var total int64
 	for _, f := range files {
 		total += f.size
 	}
-	oldest := time.Now().Add(-s.maxAge).UnixMilli()
 	for _, minute := range []bool{false, true} {
 		for _, f := range files {
-			if f.minute == minute && (f.latest() < oldest || total > s.maxBytes) && os.Remove(f.path) == nil {
+			outdated := f.latest() < now-maxAge || f.start > now+maxAge
+			if f.minute == minute && (outdated || total > s.maxBytes) && os.Remove(f.path) == nil {
 				total -= f.size
 			}
 		}

@@ -13,6 +13,7 @@ const Windows = "@win"
 type Def struct {
 	PID, PPID uint32
 	Start     int64  // Unix time in ms
+	StartID   uint64 // inside WSL, where Start is an estimate: what tells it from others with the same PID; else 0
 	Name      string // image name, or comm on Linux
 	Program   string // readable program name
 	Cmd, Cwd  string
@@ -38,6 +39,13 @@ type Tick struct {
 	Totals  []uint64
 	Entries []Entry
 	Gone    []int // processes that ended
+	Short   []Ran // only in one-minute copies: those that did not run for all of it
+}
+
+// Ran says how much of a tick a process was there for.
+type Ran struct {
+	Index  int
+	Length int64 // ms
 }
 
 // Positions in Tick.Totals for Windows: the whole machine, WSL included.

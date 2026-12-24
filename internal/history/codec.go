@@ -66,7 +66,7 @@ func newWriter(w io.Writer) *writer { return &writer{w: bufio.NewWriterSize(w, 3
 func (w *writer) flush() error { return w.w.Flush() }
 
 // put writes the record in w.rec. bufio.Writer keeps the first error, which
-// flush returns.
+// flush returns from then on.
 func (w *writer) put() {
 	w.size = binary.AppendUvarint(w.size[:0], uint64(len(w.rec.buf)))
 	w.w.Write(w.size)
@@ -81,6 +81,7 @@ func (w *writer) define(index int, d *Def) {
 	for _, s := range [...]string{d.Name, d.Program, d.Cmd, d.Cwd, d.Owner, d.OwnerName, d.Chain, d.Exe} {
 		w.rec.string(s)
 	}
+	w.rec.uint(d.StartID)
 	w.put()
 }
 
@@ -116,6 +117,10 @@ func (w *writer) tick(t *Tick) {
 	w.rec.uint(uint64(len(t.Gone)))
 	for _, g := range t.Gone {
 		w.rec.uint(uint64(g))
+	}
+	for _, x := range t.Short { // up to the end of the record
+		w.rec.uint(uint64(x.Index))
+		w.rec.uint(uint64(x.Length))
 	}
 	w.put()
 }
@@ -165,6 +170,9 @@ func (d *decoder) def() (int, *Def) {
 	for _, s := range [...]*string{&x.Name, &x.Program, &x.Cmd, &x.Cwd, &x.Owner, &x.OwnerName, &x.Chain, &x.Exe} {
 		*s = d.string()
 	}
+	if len(d.buf) > 0 { // older files do not have it
+		x.StartID = d.uint()
+	}
 	return index, x
 }
 
@@ -172,7 +180,7 @@ func (d *decoder) def() (int, *Def) {
 func (d *decoder) tick(t *Tick) {
 	t.End += int64(d.uint())
 	t.Length = int64(d.uint())
-	t.Totals, t.Entries, t.Gone = t.Totals[:0], t.Entries[:0], t.Gone[:0]
+	t.Totals, t.Entries, t.Gone, t.Short = t.Totals[:0], t.Entries[:0], t.Gone[:0], t.Short[:0]
 	for k := d.uint(); k > 0 && !d.bad; k-- {
 		t.Totals = append(t.Totals, d.uint())
 	}
@@ -190,5 +198,8 @@ func (d *decoder) tick(t *Tick) {
 	}
 	for k := d.uint(); k > 0 && !d.bad; k-- {
 		t.Gone = append(t.Gone, int(d.uint()))
+	}
+	for len(d.buf) > 0 {
+		t.Short = append(t.Short, Ran{int(d.uint()), int64(d.uint())})
 	}
 }

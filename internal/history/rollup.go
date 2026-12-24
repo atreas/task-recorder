@@ -23,6 +23,8 @@ type usage struct {
 	cpu, disk, net uint64
 	mem, swap      level
 	at             int64 // the levels are added up until here
+	ran            int64 // ms of data in this minute with the process; see run
+	running        bool
 	written        bool
 	redefined      bool
 	ended          bool
@@ -34,6 +36,17 @@ func (u *usage) advance(to int64) {
 		u.swap.area += u.swap.now * uint64(to-u.at)
 		u.at = to
 	}
+}
+
+// run notes whether the process runs from now on. at is how much data the
+// minute has so far.
+func (u *usage) run(running bool, at int64) {
+	if running && !u.running {
+		u.ran -= at
+	} else if !running && u.running {
+		u.ran += at
+	}
+	u.running = running
 }
 
 // roller rewrites a segment at one tick per minute.
@@ -86,6 +99,7 @@ func (r *roller) tick(t *Tick) {
 		}
 		r.slot = slot
 	}
+	before := r.length
 	r.end = t.End
 	r.length += t.Length
 	r.total(t)
@@ -97,12 +111,14 @@ func (r *roller) tick(t *Tick) {
 			u.disk += e.Disk
 			u.net += e.Net
 			u.mem.now, u.swap.now = e.Mem, e.Swap
+			u.run(true, before)
 		}
 	}
 	for _, i := range t.Gone {
 		if u := r.procs[i]; u != nil {
 			u.advance(start)
 			u.mem.now, u.swap.now, u.ended = 0, 0, true
+			u.run(false, before)
 		}
 	}
 }
@@ -153,7 +169,12 @@ func (r *roller) close(now int64) {
 			t.Entries = append(t.Entries, Entry{Index: i, CPU: u.cpu, Mem: mem, Swap: swap, Disk: u.disk, Net: u.net})
 			u.mem.last, u.swap.last = mem, swap
 		}
-		u.cpu, u.disk, u.net, u.mem.area, u.swap.area = 0, 0, 0, 0, 0
+		still := u.running
+		u.run(false, r.length)
+		if u.written && u.ran < r.length {
+			t.Short = append(t.Short, Ran{i, u.ran})
+		}
+		u.cpu, u.disk, u.net, u.mem.area, u.swap.area, u.ran, u.running = 0, 0, 0, 0, 0, 0, still
 		if u.ended {
 			if u.written {
 				r.gone = append(r.gone, i)

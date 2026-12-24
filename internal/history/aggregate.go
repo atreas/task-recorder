@@ -34,9 +34,12 @@ type Group struct {
 	Values      [NumMetrics][]float32
 	Score       [NumScored]float64
 
-	iconMem   uint64
-	mem, swap uint64 // running state while a segment is read
+	iconMem uint64
+
+	// The state while a segment is read.
+	mem, swap uint64
 	running   int
+	missed    int64 // ms of the current tick that some of them were not there for
 }
 
 // Biggest makes d the face of the group if no process seen so far used more memory.
@@ -306,6 +309,11 @@ func (r *segmentReader) tick(t *Tick) {
 			r.entry(p, &t.Entries[i])
 		}
 	}
+	for _, x := range t.Short {
+		if p := r.procs[x.Index]; p != nil && p.group != nil && p.running {
+			p.group.missed += t.Length - max(0, min(x.Length, t.Length))
+		}
+	}
 	for _, i := range t.Gone {
 		if p := r.procs[i]; p != nil {
 			p.leave()
@@ -319,10 +327,15 @@ func (r *segmentReader) tick(t *Tick) {
 			if g.running > 0 {
 				r.a.Add(g, Mem, part.step, float64(g.mem)*ms)
 				r.a.Add(g, Swap, part.step, float64(g.swap)*ms)
-				r.a.Add(g, Count, part.step, float64(g.running)*ms)
+				r.a.Add(g, Count, part.step, max(0, float64(g.running)*ms-float64(g.missed)*part.share))
 			}
 		}
 		r.a.AddTotals(r.source, t.Totals, part.step, ms, part.share)
+	}
+	if len(t.Short) > 0 {
+		for _, g := range r.groups {
+			g.missed = 0
+		}
 	}
 }
 

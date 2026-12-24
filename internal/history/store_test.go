@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -31,11 +32,11 @@ type machine struct {
 	r     *rand.Rand
 	live  map[uint32]*Tracked
 	pid   uint32
-	truth map[string]*[4]float64 // CPU, memory * ms, disk, network
+	truth map[string]*[NumMetrics]float64
 }
 
 func newMachine() *machine {
-	return &machine{r: rand.New(rand.NewPCG(1, 2)), live: map[uint32]*Tracked{}, pid: 100, truth: map[string]*[4]float64{}}
+	return &machine{r: rand.New(rand.NewPCG(1, 2)), live: map[uint32]*Tracked{}, pid: 100, truth: map[string]*[NumMetrics]float64{}}
 }
 
 func (m *machine) all(yield func(*Tracked) bool) {
@@ -67,10 +68,10 @@ func (m *machine) step(now int64) (changed, gone []*Tracked) {
 		}
 		sum := m.truth[p.Owner]
 		if sum == nil {
-			sum = &[4]float64{}
+			sum = &[NumMetrics]float64{}
 			m.truth[p.Owner] = sum
 		}
-		for i, x := range []uint64{p.PendCPU, p.Mem * tickLength, p.PendDisk, p.PendNet} {
+		for i, x := range [...]uint64{CPU: p.PendCPU, Mem: p.Mem * tickLength, Disk: p.PendDisk, Net: p.PendNet, Count: tickLength} {
 			sum[i] += float64(x)
 		}
 		if p.PendCPU|p.PendDisk|p.PendNet != 0 || p.Mem != p.sentMem {
@@ -97,7 +98,7 @@ func (m *machine) check(t *testing.T, s *Store, from, step int64, n int, toleran
 		if g == nil {
 			t.Fatalf("%s is missing", owner)
 		}
-		for metric := range NumScored {
+		for _, metric := range []Metric{CPU, Mem, Disk, Net, Count} {
 			sum := 0.0
 			for _, x := range g.Values[metric] {
 				sum += float64(x)
@@ -204,6 +205,99 @@ func TestLeftoversAreFinishedLater(t *testing.T) {
 	}
 }
 
+func nobody(func(*Tracked) bool) {}
+
+// Someone locks the file, or the disk is full for a moment.
+func TestAFailedWriteOnlyCostsAFewSeconds(t *testing.T) {
+	var failed []error
+	s, err := Open(t.TempDir(), func(err error) { failed = append(failed, err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ticks, broken = 60, 20
+	start := (time.Now().UnixMilli()/segmentLength - 2) * segmentLength
+	for i := range ticks {
+		if i == broken {
+			s.live[Windows].file.Close()
+		}
+		s.Append(Windows, &Tick{End: start + int64(i+1)*tickLength, Length: tickLength}, nil, nil, nobody)
+	}
+	s.Close()
+	a := NewAggregate(start, ticks*tickLength, 1, byOwner)
+	a.Read(s)
+	if lost := ticks - int(a.Length[Windows][0])/tickLength; lost > flushEvery {
+		t.Errorf("%d ticks are missing", lost)
+	}
+	if len(failed) != 1 {
+		t.Errorf("reported %q", failed)
+	}
+}
+
+// A distro that is used once must not leave a file that is never finished, and
+// so never too old.
+func TestSourcesThatEndedAreFinishedToo(t *testing.T) {
+	s := open(t, t.TempDir())
+	defer s.Close()
+	start := (time.Now().UnixMilli()/segmentLength - 3) * segmentLength
+	s.Append("Ubuntu", &Tick{End: start + tickLength, Length: tickLength}, nil, nil, nobody)
+	for i := range segmentLength / minute {
+		s.Append(Windows, &Tick{End: start + (i+1)*minute, Length: tickLength}, nil, nil, nobody)
+	}
+	s.pending.Wait()
+	for _, f := range list(s.dir) {
+		if f.source == "Ubuntu" && f.end == 0 {
+			t.Error("it is still open after an hour")
+		}
+	}
+}
+
+// While WSL is overloaded, its samples can arrive minutes late.
+func TestALateSourceDoesNotDisturbTheOthers(t *testing.T) {
+	s := open(t, t.TempDir())
+	now := time.Now().UnixMilli()
+	for i := range int64(10) {
+		s.Append(Windows, &Tick{End: now + i*tickLength, Length: tickLength}, nil, nil, nobody)
+		s.Append("Ubuntu", &Tick{End: now + i*tickLength - 5*minute, Length: tickLength}, nil, nil, nobody)
+	}
+	if files := list(s.dir); len(files) != 2 {
+		t.Errorf("there are %d files, want one for each source", len(files))
+	}
+	s.Close()
+}
+
+func TestAWrongClockDeletesNothing(t *testing.T) {
+	const day = 24 * 60 * minute
+	s := open(t, t.TempDir())
+	now := time.Now().UnixMilli()
+	starts := func(ahead int64) (all []int64) { // of the files, after a tick at that time
+		s.Append(Windows, &Tick{End: now + ahead, Length: tickLength}, nil, nil, nobody)
+		s.pending.Wait()
+		for _, f := range list(s.dir) {
+			if !f.minute {
+				all = append(all, f.start-now+tickLength)
+			}
+		}
+		return all
+	}
+	starts(0)
+	if got := starts(9 * day); !slices.Equal(got, []int64{0, 9 * day}) {
+		t.Errorf("a wrong clock has left files from %v", got)
+	}
+	starts(minute) // the clock was corrected
+	s.Close()
+	s = open(t, s.dir)
+	if got := starts(2 * minute); !slices.Equal(got, []int64{0, minute, 2 * minute}) {
+		t.Errorf("after a restart there are files from %v", got)
+	}
+	for i := range int64(3) { // now it is really that late
+		starts(9*day + i*50*minute)
+	}
+	if got := starts(9*day + 200*minute); got[0] < 9*day {
+		t.Errorf("what is too old stays: %v", got)
+	}
+	s.Close()
+}
+
 func TestLeftoverLiveFileIsNotCountedTwice(t *testing.T) {
 	s := open(t, t.TempDir())
 	start := (time.Now().UnixMilli()/segmentLength - 2) * segmentLength
@@ -228,7 +322,6 @@ func TestLeftoverLiveFileIsNotCountedTwice(t *testing.T) {
 
 func TestPruneDropsOldAndOversize(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir)
 	now := time.Now()
 	add := func(age time.Duration, suffix string, size int) string {
 		end := now.Add(-age).UnixMilli()
@@ -241,6 +334,7 @@ func TestPruneDropsOldAndOversize(t *testing.T) {
 	const day = 24 * time.Hour
 	old, big := add(9*day, minuteSuffix, 10), add(2*day, fullSuffix, 900)
 	small, fresh := add(2*day, minuteSuffix, 100), add(time.Hour, fullSuffix, 500)
+	s := open(t, dir)
 	s.maxBytes = 700
 	s.prune()
 	for p, want := range map[string]bool{old: false, big: false, small: true, fresh: true} {
@@ -276,7 +370,6 @@ func TestTotalsSurviveRollup(t *testing.T) {
 	const distro = "Ubuntu"
 	s := open(t, t.TempDir())
 	start := (time.Now().UnixMilli()/minute - 30) * minute
-	nobody := func(func(*Tracked) bool) {}
 	for i := range 90 {
 		busy, swap := uint64(2000), uint64(100)
 		if i >= 30 {
@@ -315,6 +408,43 @@ func TestTotalsSurviveRollup(t *testing.T) {
 	check("live")
 	s.Close()
 	check("rolled up")
+}
+
+func TestRecordsRoundTrip(t *testing.T) {
+	def := &Def{PID: 7, PPID: 1, Start: 1_700_000_000_000, StartID: 1<<63 | 99, Name: "node", Program: "Node: vite", Cmd: "node vite.js — dev", Cwd: "/home/demo",
+		Owner: "p:shop", OwnerName: "shop", Chain: "bash › npm", Exe: "/usr/bin/node"}
+	tick := &Tick{End: 1_700_000_060_000, Length: 60_000, Totals: []uint64{1, 0, 1 << 50}, Entries: []Entry{{Index: 1, CPU: 5}, {Index: 900, Mem: 4096, Net: 1}},
+		Gone: []int{3}, Short: []Ran{{Index: 1, Length: 1500}, {Index: 900}}}
+	var file bytes.Buffer
+	w := newWriter(&file)
+	w.define(5, def)
+	w.tick(tick)
+	w.rec.buf = append(w.rec.buf[:0], 'Z') // a kind that this version does not know
+	w.put()
+	w.tick(&Tick{End: tick.End + 1})
+	if err := w.flush(); err != nil {
+		t.Fatal(err)
+	}
+	ticks := 0
+	readSegment(&file, func(i int, got *Def) {
+		if i != 5 || *got != *def {
+			t.Errorf("number %d: %+v", i, got)
+		}
+	}, func(got *Tick) {
+		if ticks++; ticks == 1 && !reflect.DeepEqual(got, tick) {
+			t.Errorf("%+v\nwant %+v", got, tick)
+		}
+	})
+	if ticks != 2 {
+		t.Errorf("%d ticks, want 2", ticks)
+	}
+
+	// Files from before StartID and Short existed end earlier.
+	w.define(5, &Def{PID: 7, Exe: "x"})
+	old := decoder{buf: w.rec.buf[1 : len(w.rec.buf)-1]}
+	if _, got := old.def(); old.bad || got.PID != 7 || got.Exe != "x" {
+		t.Errorf("an old definition: %+v, bad %v", got, old.bad)
+	}
 }
 
 func TestFileNames(t *testing.T) {
