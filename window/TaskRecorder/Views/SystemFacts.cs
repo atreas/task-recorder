@@ -4,27 +4,24 @@ using System.Linq;
 using TaskRecorder.Controls;
 using TaskRecorder.Model;
 
-namespace TaskRecorder;
+namespace TaskRecorder.Views;
 
 /// <summary>
-/// What there is to say about the whole PC below the graph, by metric. The
+/// What there is to say about the whole PC, or one side of it, by metric. The
 /// lines that matter most come first, because there is not always room for all.
 /// </summary>
-/// <param name="table">The table that has the chosen moment.</param>
-/// <param name="step">The moment in it.</param>
-/// <param name="highest">Finds the highest value in the visible time.</param>
-/// <param name="now">What is only known about the present, or null while looking back.</param>
-public sealed class SystemFacts(UsageTable table, int step, Highest highest, Machine? now)
+public sealed class SystemFacts(Scene scene)
 {
-    private readonly bool has = table.Has(step);
-    private readonly bool wsl = table.Has(step) && table.WslMemory > 0 && table.HasWsl(step);
+    private readonly UsageTable table = scene.Moment.Pc;
+    private readonly int step = scene.Moment.Step;
+    private readonly bool known = scene.Moment.IsKnown;
 
     public IReadOnlyList<Fact> For(Metric metric) =>
         metric switch
         {
             Metric.Cpu => [.. Sides(metric), Top(metric), .. Processor()],
             Metric.Memory => [.. Memory(), Top(metric)],
-            Metric.Disk => [.. Disks(), .. Sides(metric), Top(metric), new Fact("Busiest", highest.DiskBusy())],
+            Metric.Disk => [.. Disks(), .. Sides(metric), Top(metric), new Fact("Busiest", Highest.DiskBusy(scene.Moment.Table))],
             Metric.Network =>
             [
                 .. Adapters(),
@@ -35,15 +32,15 @@ public sealed class SystemFacts(UsageTable table, int step, Highest highest, Mac
             _ => throw new ArgumentOutOfRangeException(nameof(metric)),
         };
 
-    private Fact[] Sides(Metric metric) => [new Fact("Windows", Amount(metric, table.Windows)), new Fact("WSL", Amount(metric, table.Wsl))];
+    private Fact[] Sides(Metric metric) => [new Fact("Windows", Amount(Group.Windows, metric)), new Fact("WSL", Amount(Group.Wsl, metric))];
 
-    private string Amount(Metric metric, Func<Metric, int, double> of) => has ? Format.Amount(metric, of(metric, step)) : "–";
+    private string Amount(string side, Metric metric) => known ? Format.Amount(metric, table.Total(side, metric, step)) : Highest.Unknown;
 
-    private Fact Top(Metric metric) => new("Highest", highest.Of(metric));
+    private Fact Top(Metric metric) => new("Highest", Highest.Of(scene.Subject, metric, scene.Moment.Table));
 
     private IEnumerable<Fact> Processor()
     {
-        if (now == null)
+        if (scene.Now?.Machine is not { } now)
         {
             yield break;
         }
@@ -59,17 +56,18 @@ public sealed class SystemFacts(UsageTable table, int step, Highest highest, Mac
 
     private IEnumerable<Fact> Memory()
     {
-        yield return new Fact("Windows", Amount(Metric.Memory, table.Windows));
+        bool wsl = known && table.WslMemory > 0 && table.HasWsl(step);
+        yield return new Fact("Windows", Amount(Group.Windows, Metric.Memory));
         yield return new Fact(
             "WSL",
-            wsl ? Format.PartOf(table.Wsl(Metric.Memory, step), table.WslMemory) : Amount(Metric.Memory, table.Wsl)
+            wsl ? Format.PartOf(table.Wsl(Metric.Memory, step), table.WslMemory) : Amount(Group.Wsl, Metric.Memory)
         );
         if (wsl)
         {
             yield return new Fact("WSL cache", Format.Amount(Metric.Memory, table.Cache(step)));
             yield return new Fact("WSL swap", Format.PartOf(table.Swap(step), table.SwapTotal));
         }
-        if (now != null)
+        if (scene.Now?.Machine is { } now)
         {
             yield return new Fact("Available", Format.Amount(Metric.Memory, now.Available));
             yield return new Fact("Committed", Format.PartOf(now.Committed, now.CommitLimit));
@@ -78,25 +76,25 @@ public sealed class SystemFacts(UsageTable table, int step, Highest highest, Mac
 
     private IEnumerable<Fact> Disks()
     {
-        if (now == null)
+        if (scene.Now?.Machine is not { } now)
         {
             return table.HasBusy(step) ? [new Fact("Busiest disk", Format.Amount(Metric.Cpu, table.Busy(step)) + " busy")] : [];
         }
         return (now.Disks ?? [])
             .OrderBy(d => d.Name, StringComparer.Ordinal)
-            .Select(disk =>
-            {
-                const int Hardly = 5; // 1/100 %
-                string load =
-                    disk.Busy < Hardly && disk.Read + disk.Written == 0
-                        ? "idle"
-                        : $"{Format.Amount(Metric.Cpu, disk.Busy)} busy, {Format.Amount(Metric.Disk, disk.Read)} read, {Format.Amount(Metric.Disk, disk.Written)} written";
-                return new Fact(disk.Name + (disk.Ssd ? " SSD" : " disk"), load) { Tip = disk.Model };
-            });
+            .Select(disk => new Fact(disk.Name + (disk.Ssd ? " SSD" : " disk"), Load(disk)) { Tip = disk.Model });
+    }
+
+    private static string Load(Disk disk)
+    {
+        const int Hardly = 5; // 1/100 %
+        return disk.Busy < Hardly && disk.Read + disk.Written == 0
+            ? "idle"
+            : $"{Format.Amount(Metric.Cpu, disk.Busy)} busy, {Format.Amount(Metric.Disk, disk.Read)} read, {Format.Amount(Metric.Disk, disk.Written)} written";
     }
 
     private IEnumerable<Fact> Adapters() =>
-        (now?.Adapters ?? []).SelectMany(a =>
+        (scene.Now?.Machine?.Adapters ?? []).SelectMany(a =>
             new[]
             {
                 new Fact(a.Name + " received", Format.Amount(Metric.Network, a.Received)),

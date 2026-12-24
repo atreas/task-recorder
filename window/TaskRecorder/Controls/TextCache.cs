@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
@@ -47,8 +48,10 @@ internal sealed class TextCache(double size, Brush color)
             known = LayOut(on, text, mostWidth);
         }
         // Text is only sharp if it starts at a whole pixel.
-        double Whole(double value) => System.Math.Round(value * pixels) / pixels;
-        context.PushTransform(new TranslateTransform(Whole(x - known.Size.Width), Whole((height - known.Size.Height) / 2)));
+        double Whole(double value) => Math.Round(value * pixels) / pixels;
+        var place = new TranslateTransform(Whole(x - known.Size.Width), Whole((height - known.Size.Height) / 2));
+        place.Freeze();
+        context.PushTransform(place);
         context.DrawDrawing(known.Drawing);
         context.Pop();
     }

@@ -7,7 +7,7 @@ using TaskRecorder.Model;
 
 namespace TaskRecorder.Dialogs;
 
-/// <summary>Everything that was noticed, the newest first. The result is true if the user chose one.</summary>
+/// <summary>Everything that was out of the ordinary, the newest first.</summary>
 public partial class IncidentsDialog : Window
 {
     public IncidentsDialog(IEnumerable<Incident> incidents)
@@ -20,12 +20,13 @@ public partial class IncidentsDialog : Window
             button.Click += (_, _) =>
             {
                 Chosen = incident;
-                DialogResult = true;
+                Close();
             };
             List.Children.Add(button);
         }
     }
 
+    /// <summary>The one to jump to, or null.</summary>
     public Incident? Chosen { get; private set; }
 
     private void OnKey(object sender, KeyEventArgs e)

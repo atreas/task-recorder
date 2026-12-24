@@ -11,6 +11,7 @@ namespace TaskRecorder.Controls;
 /// change every second. As text blocks each change would lead to a new layout
 /// of the list; this way only the cell itself is painted again.
 /// </summary>
+/// <remarks>Screen readers get the numbers from the row, see <see cref="Row.ToString"/>.</remarks>
 public sealed class NumberCell : FrameworkElement
 {
     private const double Overlap = 6; // the list leaves this much free on both sides
@@ -53,6 +54,8 @@ public sealed class NumberCell : FrameworkElement
     }
 
     private void Repaint(object sender, EventArgs e) => InvalidateVisual();
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => InvalidateVisual();
 
     protected override void OnRender(DrawingContext drawingContext)
     {

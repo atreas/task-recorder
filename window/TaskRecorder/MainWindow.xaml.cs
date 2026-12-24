@@ -1,75 +1,59 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using TaskRecorder.Controls;
+using TaskRecorder.Connection;
 using TaskRecorder.Dialogs;
 using TaskRecorder.Model;
+using TaskRecorder.Views;
 
 namespace TaskRecorder;
 
 /// <summary>
 /// The list of apps on the left, and one of them or the whole PC on the right.
-/// This file holds what the user can choose; the others show it: the list
-/// (MainWindow.List.cs), the graph (MainWindow.Graph.cs) and what is below the
-/// graph (MainWindow.Details.cs).
+/// Whatever the user does changes <see cref="choice"/> or <see cref="look"/>
+/// and ends in <see cref="Update"/>: the feed gets what is missing for that, and
+/// all parts of the window show the result.
 /// </summary>
 public partial class MainWindow : Window
 {
-    private static readonly string[] SideNames = ["Everything", "WSL", "Windows"];
-    private static readonly string?[] SideKeys = [null, Group.Wsl, Group.Windows];
-
-    private readonly RecorderClient client;
+    private readonly IRecorder recorder;
     private readonly Feed feed;
     private readonly Look look;
+    private readonly Selection choice = new();
+    private bool chooseFirst; // as soon as the list is filtered
 
-    private Metric sortBy = Metric.Memory;
-    private long? chosenTime; // null follows the present
-    private string? group; // the chosen row
-    private string? process; // the chosen process in it
-
-    public MainWindow(RecorderClient client, Feed feed)
+    public MainWindow(IRecorder recorder, Feed feed, Look look)
     {
-        this.client = client;
-        this.feed = feed;
-        look = Look.Load(client.Folder);
-        look.Range = Math.Max(0, Math.Min(TimeRange.All.Count - 1, look.Range));
-        feed.Range = TimeRange.All[look.Range];
-        feed.Threads = look.Threads;
+        (this.recorder, this.feed, this.look) = (recorder, feed, look);
         InitializeComponent();
-        cursor = new GraphCursor(Graph);
         Native.UseDarkTitleBar(this);
         RestoreSize();
-        BuildChoices();
-        BuildList();
-        BuildGraph();
-        BuildDetails();
-        FollowFeed();
-
-        PreviewTextInput += OnTyped;
-        PreviewKeyDown += OnKey;
+        ListenToChoices();
+        ListenToApps();
+        ListenToDetails();
+        PreviewTextInput += OnTextInput;
+        PreviewKeyDown += OnKeyDown;
         StateChanged += OnStateChanged;
-        Loaded += (_, _) => Reload();
+        feed.Loaded += (_, _) => Show(onlyTime: false);
+        feed.Updated += (_, _) => Show(onlyTime: true);
+        ShowSwitches();
+        Loaded += (_, _) => Update();
     }
 
-    private string? Side => SideKeys[Sides.Index];
-
-    /// <summary>The process whose details are shown. Sorted by process, every row is one.</summary>
-    private string? DetailedProcess => process ?? (feed.Mode == GroupMode.Process ? group : null);
+    private TimeRange Range => TimeRange.All[look.Range];
 
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
         feed.Pause();
-        if (WindowState == WindowState.Normal)
+        look.Maximized = WindowState == WindowState.Maximized;
+        if (!RestoreBounds.IsEmpty)
         {
-            (look.Width, look.Height) = (Width, Height);
-            look.Save();
+            (look.Width, look.Height) = (RestoreBounds.Width, RestoreBounds.Height);
         }
+        look.Save();
     }
 
     private void RestoreSize()
@@ -78,149 +62,290 @@ public partial class MainWindow : Window
         Rect screen = SystemParameters.WorkArea;
         Width = Math.Min(look.Width >= MinWidth ? look.Width : Width, screen.Width - Spare);
         Height = Math.Min(look.Height >= MinHeight ? look.Height : Height, screen.Height - Spare);
+        if (look.Maximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
     }
 
     private void OnStateChanged(object sender, EventArgs e)
     {
-        if (WindowState != WindowState.Minimized)
+        if (WindowState == WindowState.Minimized)
         {
-            Reload();
+            feed.Pause();
+            Graph.Halt();
+        }
+        else
+        {
+            feed.Resume();
+        }
+    }
+
+    // ---- showing it
+
+    /// <summary>Has to be called whenever the user wants to see something else.</summary>
+    private void Update()
+    {
+        string? group = choice.Row is { } row && Group.StandsForProcesses(row) ? row : null;
+        string? process = group == null ? null : choice.DetailedProcess;
+        feed.Ask(new Question(Range, choice.Mode, choice.End, group, process, look.Threads));
+        Show(onlyTime: false);
+    }
+
+    /// <param name="onlyTime">Whether nothing has changed but the time.</param>
+    private void Show(bool onlyTime)
+    {
+        if (feed.IsCurrent)
+        {
+            ShowNumbers(onlyTime);
+        }
+        ShowState(); // last, because it removes the message about an error in the lines above
+    }
+
+    private void ShowNumbers(bool onlyTime)
+    {
+        var scene = new Scene(feed, choice, look);
+        Apps.Show(scene);
+        if (chooseFirst)
+        {
+            chooseFirst = false;
+            Apps.ScrollToTop();
+            choice.Choose(Apps.Filter.Empty ? null : Apps.First);
+            Update();
             return;
         }
-        feed.Pause();
-        Graph.Halt();
-        ThreadGrid.Halt();
+        Incidents.Show(scene);
+        Header.Show(scene);
+        MetricBar.Show(scene);
+        Graph.Show(scene, onlyTime);
+        ShowPane(scene);
+    }
+
+    /// <summary>Shows what belongs below the graph. The keyboard focus stays in there.</summary>
+    private void ShowPane(Scene scene)
+    {
+        bool focused = Panes.IsKeyboardFocusWithin;
+        FrameworkElement pane = scene.Row switch
+        {
+            null => SystemPane,
+            { HasList: true } => MembersPane,
+            _ => ProcessPane,
+        };
+        foreach (UIElement each in Panes.Children)
+        {
+            each.SetVisible(each == pane);
+        }
+        if (focused && !pane.IsKeyboardFocusWithin)
+        {
+            pane.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }
+        if (scene.Row is not { } row)
+        {
+            SystemPane.Show(scene);
+        }
+        else if (row.HasList)
+        {
+            MembersPane.Show(scene);
+        }
+        else
+        {
+            ProcessPane.Show(scene, row);
+        }
+    }
+
+    /// <summary>Shows what is switched on, even if there are no numbers yet.</summary>
+    private void ShowSwitches()
+    {
+        ZoomButton.IsChecked = look.Zoom;
+        MetricBar.Show(look);
+    }
+
+    private void ShowState()
+    {
+        SettingsButton.IsEnabled = feed.Status != null;
+        StartButton.SetVisible(feed.State == RecorderState.Stopped);
+        Complain(feed.Trouble ?? "");
+        Footer.Text =
+            feed.State == RecorderState.Starting ? "Starting the recorder…"
+            : feed.State == RecorderState.Stopped ? "Nothing is being recorded."
+            : !feed.IsCurrent || feed.Status == null ? "Loading…"
+            : StatusLine.Text(feed.Status, choice.Time == null ? feed.Now?.Own : null);
+    }
+
+    /// <summary>Says that something is wrong, or "" if nothing is.</summary>
+    public void Complain(string text)
+    {
+        Trouble.SetVisible(text.Length > 0);
+        TroubleText.Announce(text);
     }
 
     // ---- choosing what to show
 
-    private void BuildChoices()
+    private void ListenToChoices()
     {
-        Sides.Offer(SideNames);
-        Sides.Chosen += (_, _) =>
+        SideChoice.Offer(Sides.All.Select(Sides.Name));
+        SideChoice.Chosen += (_, _) =>
         {
-            if (group != null && !IsOnSide(FindGroup(group)))
+            choice.Side = Sides.All[SideChoice.Index];
+            if (feed.Table?.Find(choice.Row) is { } row && !choice.Includes(row))
             {
-                Choose(null);
+                choice.Choose(null);
             }
-            else
+            Update();
+        };
+        RangeChoice.Offer(TimeRange.All.Select(r => r.Name));
+        RangeChoice.Index = look.Range;
+        RangeChoice.Chosen += (_, _) =>
+            Change(() =>
             {
-                ShowAll();
+                look.Range = RangeChoice.Index;
+                LookAround(parts: 2);
+            });
+        ZoomButton.Switched += (_, _) => Change(() => look.Zoom = !look.Zoom);
+        SettingsButton.Click += (_, _) => OpenSettings();
+        StartButton.Click += (_, _) => feed.StartRecorder();
+        Incidents.NowClicked += (_, _) => FollowPresent();
+        Incidents.AllClicked += (_, _) => OpenIncidents();
+        Incidents.Chosen += (_, incident) => JumpTo(incident);
+    }
+
+    private void ListenToApps()
+    {
+        Apps.Chosen += (_, key) => Choose(key);
+        Apps.FilterChanged += (_, _) => ChooseFirst();
+        Apps.ModeChosen += (_, mode) =>
+        {
+            choice.Mode = mode;
+            choice.Choose(null);
+            chooseFirst = true;
+            Update();
+        };
+        Apps.SortAsked += (_, metric) =>
+        {
+            choice.SortBy = metric;
+            Update();
+            Apps.ScrollToTop();
+        };
+        Apps.StopAsked += (_, key) => Stop(key, feed.Table!.Mode);
+    }
+
+    private void ListenToDetails()
+    {
+        Header.ShowAllClicked += (_, _) => LetGo();
+        Header.StopClicked += (_, _) =>
+        {
+            if (choice.DetailedProcess is { } process)
+            {
+                Stop(process, GroupMode.Process);
+            }
+            else if (choice.Row is { } row)
+            {
+                Stop(row, choice.Mode);
             }
         };
-        Ranges.Offer(TimeRange.All.Select(r => r.Name));
-        Ranges.Index = look.Range;
-        Ranges.Chosen += (_, _) =>
-        {
-            look.Range = Ranges.Index;
-            look.Save();
-            feed.Range = TimeRange.All[look.Range];
-            LookAround(parts: 2);
-            Reload();
-        };
-        Modes.Offer(["By owner", "By program", "By process"]);
-        Modes.Chosen += (_, _) =>
-        {
-            feed.Mode = (GroupMode)Modes.Index;
-            ForgetChoice();
-            Reload();
-        };
-        ZoomButton.IsChecked = look.Zoom;
-        ZoomButton.Click += (_, _) =>
-        {
-            look.Zoom = ZoomButton.IsChecked == true;
-            look.Save();
-            ShowAll();
-        };
-        ShowAllButton.Click += (_, _) => LetGo();
-        FilterBox.TextChanged += (_, _) => OnFilterChanged();
-        ClearButton.Click += (_, _) => FilterBox.Text = "";
-        SettingsButton.Click += async (_, _) => await OpenSettingsAsync();
-        AllIncidentsButton.Click += (_, _) => OpenIncidents();
+        MetricBar.Switched += (_, metric) => Change(() => look.Toggle(metric));
+        MetricBar.ThreadsSwitched += (_, _) => Change(() => look.Threads = !look.Threads);
+        Graph.Picked += (_, step) => LookAt(step);
+        MembersPane.Opened += (_, key) => Open(key);
+        MembersPane.StopAsked += (_, key) => Stop(key, GroupMode.Process);
+        ProcessPane.BackClicked += (_, _) => Open(null);
     }
 
-    private void Choose(string? key)
+    private void Change(Action change)
     {
-        group = key;
-        process = null;
-        feed.Choose(key);
-        feed.Process = DetailedProcess;
-        ShowAll();
+        change();
+        look.Save();
+        ShowSwitches();
+        Update();
     }
 
-    private void ChooseProcess(string? key)
+    private void Choose(string? row)
     {
-        process = key;
-        feed.Process = DetailedProcess;
-        ShowAll();
+        choice.Choose(row);
+        Update();
     }
 
-    private void ForgetChoice()
+    /// <summary>Shows the details of a process in the chosen row, or all of them again.</summary>
+    private void Open(string? process)
     {
-        group = process = null;
-        feed.Choose(null);
-        FilterBox.Text = "";
+        choice.Process = process;
+        Update();
+    }
+
+    /// <summary>Goes along with the filter: the first app that matches is the chosen one.</summary>
+    private void ChooseFirst()
+    {
+        chooseFirst = true;
+        Show(onlyTime: false);
     }
 
     /// <summary>Goes back to the whole PC. A filter has to go too, or it would choose again.</summary>
     private void LetGo()
     {
-        if (FilterBox.Text.Length > 0)
-        {
-            FilterBox.Text = "";
-        }
-        else
+        if (!Apps.ClearFilter())
         {
             Choose(null);
         }
     }
 
-    private void OnFilterChanged()
+    // ---- choosing the moment
+
+    private void FollowPresent()
     {
-        bool empty = FilterBox.Text.Length == 0;
-        SetVisible(FilterHint, empty);
-        SetVisible(ClearButton, !empty);
-        if (feed.Table == null)
+        choice.FollowPresent();
+        Update();
+    }
+
+    private void LookAt(int step)
+    {
+        UsageTable table = feed.Table!;
+        choice.Time = table.EndOf(step);
+        choice.End ??= table.To; // the picture stands still while the user looks back
+        Update();
+    }
+
+    /// <summary>Puts the chosen moment into the visible time, one of so many parts from its end.</summary>
+    private void LookAround(int parts)
+    {
+        if (choice.Time is long time)
         {
-            return;
+            choice.End = Math.Min(Format.ToUnixMs(DateTime.UtcNow), time + Range.Length / parts);
         }
-        group = process = null;
-        ShowList(new Moment(feed, chosenTime));
-        Choose(string.IsNullOrWhiteSpace(FilterBox.Text) ? null : groups.FirstOrDefault()?.Key);
-        if (groups.Count > 0)
-        {
-            GroupList.ScrollIntoView(groups[0]);
-        }
+    }
+
+    /// <summary>Shows when something happened, and who did most of it.</summary>
+    private void JumpTo(Incident incident)
+    {
+        Apps.ClearFilter();
+        chooseFirst = false;
+        RangeChoice.Index = look.Range = Math.Min(look.Range, TimeRange.Detailed);
+        SideChoice.Index = 0;
+        choice.Side = null;
+        choice.Mode = GroupMode.Owner;
+        choice.SortBy = incident.SortBy;
+        choice.Time = incident.Moment;
+        LookAround(parts: 3);
+        Choose(string.IsNullOrEmpty(incident.Who) ? null : incident.Who);
     }
 
     // ---- the keyboard
 
     /// <summary>Typing anywhere goes into the filter.</summary>
-    private void OnTyped(object sender, TextCompositionEventArgs e)
+    private void OnTextInput(object sender, TextCompositionEventArgs e) =>
+        e.Handled = !string.IsNullOrWhiteSpace(e.Text) && !char.IsControl(e.Text[0]) && Apps.Type(e.Text);
+
+    private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (FilterBox.IsKeyboardFocused || string.IsNullOrWhiteSpace(e.Text) || char.IsControl(e.Text[0]))
+        const int Page = 12; // rows
+        if (Keyboard.Modifiers != ModifierKeys.None)
         {
             return;
         }
-        SetFilter(FilterBox.Text + e.Text);
-        e.Handled = true;
-    }
-
-    private void SetFilter(string text)
-    {
-        FilterBox.Focus();
-        FilterBox.Text = text;
-        FilterBox.CaretIndex = text.Length;
-    }
-
-    private void OnKey(object sender, KeyEventArgs e)
-    {
-        const int Page = 12;
         e.Handled = e.Key switch
         {
-            Key.F5 => Reload(),
+            Key.F5 => ReadAgain(),
             Key.Escape => StepBack(),
-            Key.Back => DeleteFromFilter(),
+            Key.Back => Apps.DeleteLetter(),
             Key.Down => MoveChoice(1),
             Key.Up => MoveChoice(-1),
             Key.PageDown => MoveChoice(Page),
@@ -229,290 +354,59 @@ public partial class MainWindow : Window
         };
     }
 
+    private bool ReadAgain()
+    {
+        feed.Refresh();
+        return true;
+    }
+
+    /// <summary>Undoes the last thing that was chosen.</summary>
     private bool StepBack()
     {
-        if (FilterBox.Text.Length > 0)
+        if (Apps.ClearFilter())
         {
-            FilterBox.Text = "";
+            return true;
         }
-        else if (process != null)
+        if (choice.Process != null)
         {
-            ChooseProcess(null);
+            choice.Process = null;
         }
-        else if (group != null)
+        else if (choice.Row != null)
         {
-            Choose(null);
+            choice.Choose(null);
         }
-        else if (chosenTime != null)
+        else if (choice.Time != null)
         {
-            FollowPresent();
+            choice.FollowPresent();
         }
         else
         {
             return false;
         }
+        Update();
         return true;
     }
 
-    private bool DeleteFromFilter()
-    {
-        if (FilterBox.IsKeyboardFocused || FilterBox.Text.Length == 0)
-        {
-            return false;
-        }
-        SetFilter(FilterBox.Text.Substring(0, FilterBox.Text.Length - 1));
-        return true;
-    }
-
-    private bool MoveChoice(int by)
-    {
-        if (cursor.IsKeyboardFocused || ProcessList.IsKeyboardFocusWithin || groups.Count == 0)
-        {
-            return false;
-        }
-        int current = Row.Find(groups, group);
-        int next = current < 0 ? 0 : Math.Max(0, Math.Min(groups.Count - 1, current + by));
-        Choose(groups[next].Key);
-        GroupList.ScrollIntoView(groups[next]);
-        return true;
-    }
-
-    // ---- choosing the moment
-
-    private void FollowPresent()
-    {
-        chosenTime = feed.End = null;
-        Reload();
-    }
-
-    private void LookAt(int step)
-    {
-        if (feed.Table is not { } table)
-        {
-            return;
-        }
-        bool wasLive = chosenTime == null;
-        chosenTime = table.EndOf(step);
-        feed.End ??= table.To;
-        if (wasLive)
-        {
-            feed.Freeze(); // the picture stands still while the user looks back
-        }
-        ShowAll();
-    }
-
-    /// <summary>Puts the chosen moment into the visible time, one of so many parts from its end.</summary>
-    private void LookAround(int parts)
-    {
-        if (chosenTime is long time)
-        {
-            feed.End = Math.Min(Format.ToUnixMs(DateTime.UtcNow), time + feed.Range.Length / parts);
-        }
-    }
-
-    private void JumpTo(Incident incident)
-    {
-        if (look.Range > TimeRange.Detailed)
-        {
-            Ranges.Index = look.Range = TimeRange.Detailed;
-            feed.Range = TimeRange.All[TimeRange.Detailed];
-        }
-        chosenTime = incident.Peak != 0 ? incident.Peak : incident.Start;
-        LookAround(parts: 3);
-        sortBy = incident.SortBy;
-        Sides.Index = 0;
-        Modes.Index = 0;
-        feed.Mode = GroupMode.Owner;
-        ForgetChoice();
-        if (!string.IsNullOrEmpty(incident.Who))
-        {
-            group = incident.Who;
-            feed.Choose(group);
-        }
-        Reload();
-    }
-
-    // ---- showing it
-
-    /// <summary>Reads everything again.</summary>
-    private bool Reload()
-    {
-        stoppedAt = null;
-        feed.Restart();
-        return true;
-    }
-
-    private void FollowFeed()
-    {
-        feed.Loaded += (_, _) => ShowAll();
-        feed.Ticked += (_, _) =>
-        {
-            if (look.Threads && feed.Tick is { } tick)
-            {
-                ThreadGrid.Add(tick.Last, tick.Step, feed.Now?.Threads);
-            }
-            Show(ticked: true);
-        };
-        feed.StatusChanged += (_, _) => ShowStatus();
-        feed.Trouble += (_, text) => Complain(text);
-        feed.Starting += (_, _) => Footer.Text = "Starting the recorder…";
-    }
-
-    private void Complain(string text)
-    {
-        TroubleText.Text = text;
-        SetVisible(Trouble, text.Length > 0);
-    }
-
-    private void ShowAll() => Show(ticked: false);
-
-    /// <param name="ticked">Whether only time has gone on.</param>
-    private void Show(bool ticked)
-    {
-        if (feed.Table == null)
-        {
-            return;
-        }
-        var moment = new Moment(feed, chosenTime);
-        ShowList(moment);
-        if (!ticked || IsGraphDue())
-        {
-            ShowGraph(moment);
-        }
-        ShowDetails(moment);
-        ShowStatus();
-    }
-
-    /// <summary>The incidents at the top and the line at the bottom.</summary>
-    private void ShowStatus()
-    {
-        if (feed.Table == null)
-        {
-            return;
-        }
-        var moment = new Moment(feed, chosenTime);
-        ShowIncidents(moment);
-        Footer.Text = StatusLine.Text(feed.Status, moment);
-    }
-
-    private const int IncidentsInBar = 6;
-    private string incidentsShown = "";
-
-    private void ShowIncidents(Moment moment)
-    {
-        Incident[] incidents = [.. (feed.Status.Incidents ?? []).OrderByDescending(e => e.Start)];
-        string shown = string.Join(
-            "|",
-            incidents.Take(IncidentsInBar).Select(e => $"{e.Start} {e.Name} {e.Value}").Prepend($"{chosenTime} {incidents.Length}")
-        );
-        if (shown == incidentsShown)
-        {
-            return;
-        }
-        incidentsShown = shown;
-        Incidents.Children.Clear();
-        Button now = Pill("Now", moment.IsNow);
-        now.Click += (_, _) => FollowPresent();
-        if (chosenTime != null)
-        {
-            Pill(moment.Stamp, pressed: true).IsHitTestVisible = false;
-        }
-        foreach (Incident incident in incidents.Take(IncidentsInBar))
-        {
-            var button = new IncidentButton(incident);
-            button.Click += (_, _) => JumpTo(incident);
-            Incidents.Children.Add(button);
-        }
-        if (incidents.Length == 0)
-        {
-            var hint = new TextBlock { Text = "Spikes and memory problems will be listed here.", Margin = new Thickness(6, 6, 0, 0) };
-            hint.SetResourceReference(StyleProperty, "DimText");
-            Incidents.Children.Add(hint);
-        }
-        const int AlwaysFit = 2;
-        SetVisible(AllIncidentsButton, incidents.Length > AlwaysFit);
-        AllIncidentsButton.Content = $"All events ({incidents.Length})";
-    }
-
-    private Button Pill(string text, bool pressed)
-    {
-        var button = new Button
-        {
-            Content = text,
-            Margin = new Thickness(0, 0, 6, 4),
-            Padding = new Thickness(12, 4, 12, 5),
-        };
-        if (pressed)
-        {
-            button.SetResourceReference(StyleProperty, "PrimaryButton");
-        }
-        Incidents.Children.Add(button);
-        return button;
-    }
-
-    private static void SetVisible(UIElement element, bool visible) =>
-        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>The arrow keys choose an app, unless they do something else where the focus is.</summary>
+    private bool MoveChoice(int by) => !Graph.IsKeyboardFocusWithin && !Panes.IsKeyboardFocusWithin && Apps.Move(by);
 
     // ---- dialogs
 
     private void OpenIncidents()
     {
-        var dialog = new IncidentsDialog(feed.Status.Incidents ?? []) { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.Chosen is { } incident)
+        var dialog = new IncidentsDialog(feed.Status?.Incidents ?? []) { Owner = this };
+        dialog.ShowDialog();
+        if (dialog.Chosen is { } incident)
         {
             JumpTo(incident);
         }
     }
 
-    private async Task OpenSettingsAsync()
+    private void OpenSettings()
     {
-        var dialog = new SettingsDialog(feed.Status) { Owner = this };
-        dialog.ShowDialog();
-        try
-        {
-            if (dialog.TraceNetwork)
-            {
-                await client.PostAsync<Empty, Empty>("api/trace", new Empty());
-                Reload();
-            }
-            else if (dialog.Change != null)
-            {
-                await client.PostAsync<SettingsChange, Status>("api/settings", dialog.Change);
-                await feed.RefreshStatusAsync();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The user has chosen something else in the meantime, which reads the status too.
-        }
-        catch (Exception e) when (e is RecorderOfflineException or InvalidOperationException)
-        {
-            Complain(e.Message);
-        }
+        new SettingsDialog(feed.Status!, recorder) { Owner = this }.ShowDialog();
+        feed.Refresh();
     }
 
-    /// <summary>Asks what stopping a row would stop, and does it if the user agrees.</summary>
-    private async Task StopAsync(string key, GroupMode mode)
-    {
-        try
-        {
-            var question = new StopRequest { Key = key, Mode = mode.Name() };
-            StopAnswer answer = await client.PostAsync<StopRequest, StopAnswer>("api/stop", question);
-            if (new StopDialog(answer) { Owner = this }.ShowDialog() == true)
-            {
-                var order = new StopRequest
-                {
-                    Key = key,
-                    Mode = mode.Name(),
-                    Really = true,
-                    Agreed = [.. answer.Processes.Select(p => p.Key)],
-                };
-                await client.PostAsync<StopRequest, StopAnswer>("api/stop", order);
-            }
-        }
-        catch (Exception e) when (e is RecorderOfflineException or InvalidOperationException)
-        {
-            Complain(e.Message);
-        }
-    }
+    private void Stop(string key, GroupMode mode) => new StopDialog(recorder, key, mode) { Owner = this }.ShowDialog();
 }

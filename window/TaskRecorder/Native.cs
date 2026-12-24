@@ -15,20 +15,9 @@ internal static class Native
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindowW(string? className, string? title);
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(IntPtr window);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(IntPtr window, int command);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsIconic(IntPtr window);
+    private static extern bool AllowSetForegroundWindow(int process);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     internal static extern uint ExtractIconExW(string file, int index, IntPtr[] large, IntPtr[]? small, uint count);
@@ -53,20 +42,11 @@ internal static class Native
         };
     }
 
-    /// <summary>Shows the window with this title, wherever it is.</summary>
-    public static void BringToFront(string title)
+    /// <summary>Lets the next process that wants to come to the front do so, if this one may.</summary>
+    public static void LetOthersComeToFront()
     {
-        const int Restore = 9;
-        IntPtr window = FindWindowW(null, title);
-        if (window == IntPtr.Zero)
-        {
-            return;
-        }
-        if (IsIconic(window))
-        {
-            ShowWindow(window, Restore);
-        }
-        SetForegroundWindow(window);
+        const int Any = -1;
+        AllowSetForegroundWindow(Any);
     }
 
     /// <summary>Opens the folder of a file and selects the file.</summary>

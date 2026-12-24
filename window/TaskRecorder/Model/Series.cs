@@ -13,6 +13,7 @@ namespace TaskRecorder.Model;
 public abstract class Series
 {
     private const long Second = 1000;
+    private const long Minute = 60 * Second;
 
     /// <summary>Unix time in ms, like all times here.</summary>
     [DataMember(Name = "from")]
@@ -24,7 +25,7 @@ public abstract class Series
     [DataMember(Name = "n")]
     public int Steps { get; set; }
 
-    /// <summary>The end of the newest tick in it.</summary>
+    /// <summary>The end of the newest tick in it, or 0 if there is none.</summary>
     [DataMember(Name = "last")]
     public long Last { get; set; }
 
@@ -32,6 +33,9 @@ public abstract class Series
     private double[] covered = [];
 
     public long To => From + Step * Steps;
+
+    /// <summary>Whether its times should be shown with seconds.</summary>
+    public bool ToTheSecond => Step < Minute;
 
     public long EndOf(int step) => From + Step * (step + 1);
 
@@ -49,6 +53,22 @@ public abstract class Series
             }
         }
     }
+
+    /// <summary>
+    /// Whether a tick goes on where the series ends. It does not if others are
+    /// missing in between, or if the clock was set back.
+    /// </summary>
+    protected bool ContinuesWith(Series tick) => Last == 0 || (tick.Last > Last && Reaches(tick.Last - tick.Step));
+
+    /// <summary>Whether it goes on until a time, but for a hole that is too small to be seen.</summary>
+    protected bool Reaches(long time)
+    {
+        const long Late = 500; // a tick is about a second long
+        return time <= Last + Math.Max(Late, Step);
+    }
+
+    /// <summary>Whether the next tick can go on where the series ends.</summary>
+    public bool IsFresh(long now) => Reaches(now - Second);
 
     /// <summary>
     /// Moves the span on so that it holds a tick, and returns the share that the
@@ -161,8 +181,7 @@ public abstract class GroupSeries<T> : Series
 
     /// <summary>
     /// Learns the names of the groups in a tick, and tells the tick the ones that
-    /// it came without. False if neither knows one: then the span has to be read
-    /// again.
+    /// it came without. False if neither knows one.
     /// </summary>
     protected bool Introduce(GroupSeries<T> tick)
     {
@@ -184,8 +203,7 @@ public abstract class GroupSeries<T> : Series
             {
                 return false;
             }
-            group = new T { Key = other.Key, Values = new float[other.Values.Length][] };
-            group.Learn(other);
+            group = Group.WithoutNumbers(other);
             byKey[group.Key] = group;
             all.Add(group);
         }
@@ -233,8 +251,7 @@ public abstract class GroupSeries<T> : Series
             {
                 if (!averages.TryGetValue(group.Key, out T average))
                 {
-                    average = new T { Key = group.Key, Values = new float[group.Values.Length][] };
-                    average.Learn(group);
+                    average = Group.WithoutNumbers(group);
                     averages[group.Key] = average;
                 }
                 for (int m = 0; m < group.Values.Length; m++)

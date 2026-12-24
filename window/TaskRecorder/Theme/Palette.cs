@@ -12,6 +12,7 @@ public static class Palette
     public static readonly SolidColorBrush Card = Solid(0x1D2125);
     public static readonly SolidColorBrush Well = Solid(0x15191C);
     public static readonly SolidColorBrush Tip = Solid(0x262C32, 0xF5);
+    public static readonly SolidColorBrush Popup = Solid(0x262C32);
 
     public static readonly SolidColorBrush Ink = Solid(0xECEFF1);
     public static readonly SolidColorBrush Dim = Solid(0xA9B1B8);

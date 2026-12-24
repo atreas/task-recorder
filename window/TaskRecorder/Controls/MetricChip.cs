@@ -1,8 +1,7 @@
+using System.Linq;
 using System.Windows;
-using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media;
 using TaskRecorder.Model;
 using TaskRecorder.Theme;
 
@@ -12,7 +11,7 @@ namespace TaskRecorder.Controls;
 /// The current value of a metric above the graph. It is also the legend, and
 /// the button that hides and shows the line.
 /// </summary>
-public sealed class MetricChip : ToggleButton
+public sealed class MetricChip : SwitchButton
 {
     private readonly TextBlock value = new()
     {
@@ -27,11 +26,9 @@ public sealed class MetricChip : ToggleButton
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
-    public MetricChip(Metric metric, bool shown)
+    public MetricChip(Metric metric)
     {
         Metric = metric;
-        IsChecked = shown;
-        AutomationProperties.SetName(this, metric.Name() + " line");
         SetResourceReference(StyleProperty, "Chip");
 
         var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -82,5 +79,15 @@ public sealed class MetricChip : ToggleButton
         detail.Text = part;
         string tip = part.Length == 0 ? now : $"{now}, {part}";
         ToolTip = tip + (averaged ? "\nAverage of the last 5 seconds" : "") + "\nClick to show or hide this line";
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    private sealed class Peer(MetricChip chip) : ToggleButtonAutomationPeer(chip)
+    {
+        protected override string GetNameCore() =>
+            string.Join(", ", new[] { chip.Metric.Name(), chip.value.Text, chip.detail.Text }.Where(t => t.Length > 0));
+
+        protected override string GetHelpTextCore() => "Shows or hides its line in the graph";
     }
 }

@@ -44,7 +44,7 @@ public abstract class FlowingChart : FrameworkElement
     public double StillAt { get; set; }
 
     /// <summary>The time at the right edge.</summary>
-    protected double Edge => Flowing ? Painting.Now() - Lag : StillAt;
+    public double Edge => Flowing ? Painting.Now() - Lag : StillAt;
 
     /// <summary>The time that was at the right edge when the lines were last drawn.</summary>
     protected double DrawnAt => drawnAt;
@@ -63,7 +63,15 @@ public abstract class FlowingChart : FrameworkElement
 
     protected override Visual GetVisualChild(int index) => Frame;
 
+    /// <summary>Draws everything again. Has to be called after a property has changed.</summary>
+    public abstract void Refresh();
+
+    /// <summary>Lets the lines rest until the next <see cref="Refresh"/>.</summary>
     public void Halt() => mover.Stop();
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) => Refresh();
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => Refresh();
 
     /// <summary>
     /// Slides the lines by whole pixels. In between, the picture would have to be

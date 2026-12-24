@@ -11,7 +11,10 @@ namespace TaskRecorder.Model;
 [DataContract]
 public class Group
 {
-    /// <summary>Rows that do not stand for processes have keys that start with this.</summary>
+    /// <summary>
+    /// The recorder makes up a few rows for what no process explains. Their keys
+    /// start with this.
+    /// </summary>
     private const string Made = "x|";
 
     public const string CacheKey = Made + "wslcache";
@@ -42,12 +45,27 @@ public class Group
     [DataMember(Name = "prog")]
     public string? Program { get; set; }
 
+    /// <summary>By metric and step. Null for a metric stands for zeros.</summary>
     [DataMember(Name = "v")]
     public float[]?[] Values { get; set; } = [];
 
-    public bool HasProcesses => !Key.StartsWith(Made, StringComparison.Ordinal);
+    public bool HasProcesses => StandsForProcesses(Key);
 
     public bool OnWindows => Side == Windows;
+
+    /// <summary>The program's file, if it is on the Windows side.</summary>
+    public string? WindowsFile => OnWindows && !string.IsNullOrEmpty(Exe) ? Exe : null;
+
+    public static bool StandsForProcesses(string key) => !key.StartsWith(Made, StringComparison.Ordinal);
+
+    /// <summary>Makes a row for the same thing in which every number is 0.</summary>
+    public static T WithoutNumbers<T>(T row)
+        where T : Group, new()
+    {
+        var blank = new T { Key = row.Key, Values = new float[row.Values.Length][] };
+        blank.Learn(row);
+        return blank;
+    }
 
     public double At(Metric metric, int step)
     {
@@ -90,6 +108,7 @@ public sealed class Member : Group
     [DataMember(Name = "start")]
     public long Start { get; set; }
 
+    /// <summary>Whether it still runs.</summary>
     [DataMember(Name = "live")]
     public bool Live { get; set; }
 

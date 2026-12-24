@@ -12,6 +12,12 @@ namespace TaskRecorder.Model;
 [DataContract]
 public sealed class UsageTable : GroupSeries<Group>
 {
+    /// <summary>The time that it was read for. It can hold a little more.</summary>
+    public TimeRange Range { get; set; } = TimeRange.LastMinute;
+
+    /// <summary>What its rows are.</summary>
+    public GroupMode Mode { get; set; }
+
     [DataMember(Name = "cpus")]
     public int Threads { get; set; }
 
@@ -28,7 +34,7 @@ public sealed class UsageTable : GroupSeries<Group>
     [DataMember(Name = "netTop")]
     public int NetworkFull { get; set; }
 
-    /// <summary>Whether network traffic is known for each Windows app.</summary>
+    /// <summary>Whether network traffic is known for any Windows app.</summary>
     [DataMember(Name = "traced")]
     public bool Traced { get; set; }
 
@@ -53,6 +59,17 @@ public sealed class UsageTable : GroupSeries<Group>
     [DataMember(Name = "groups")]
     private Group[]? groups;
 
+    [OnDeserialized]
+    private void Prepare(StreamingContext context)
+    {
+        Hold(groups ?? []);
+        groups = null;
+        MeasureCover(Has);
+    }
+
+    /// <summary>The first step that the graph shows.</summary>
+    public int FirstVisible => Math.Max(0, Steps - Range.Steps);
+
     public bool Has(int step) => step >= 0 && step < Steps && windows[(int)Metric.Memory][step] >= 0;
 
     /// <summary>Whether an agent in WSL reported in a step.</summary>
@@ -64,7 +81,18 @@ public sealed class UsageTable : GroupSeries<Group>
 
     public double Windows(Metric metric, int step) => Math.Max(0, windows[(int)metric][step]);
 
-    /// <summary>The highest second within a step.</summary>
+    /// <summary>What one side used, or both together.</summary>
+    /// <param name="side">One of the sides in <see cref="Group"/>, or null for the whole PC. That
+    /// includes WSL's cache, which is used memory in Task Manager too.</param>
+    public double Total(string? side, Metric metric, int step) =>
+        side switch
+        {
+            Group.Windows => Windows(metric, step),
+            Group.Wsl => Wsl(metric, step),
+            _ => Windows(metric, step) + Wsl(metric, step) + (metric == Metric.Memory ? Cache(step) : 0),
+        };
+
+    /// <summary>The highest second of the whole PC within a step.</summary>
     public double Peak(Metric metric, int step) => Math.Max(0, peak[(int)metric][step]);
 
     /// <summary>Memory that WSL holds without using it.</summary>
@@ -103,7 +131,7 @@ public sealed class UsageTable : GroupSeries<Group>
             case Metric.Network:
                 return NetworkFull > 0 ? 100 * amount / NetworkFull : 0;
             default:
-                double moved = Wsl(Metric.Disk, step) + Windows(Metric.Disk, step);
+                double moved = Total(null, Metric.Disk, step);
                 double part =
                     wholePc ? 1
                     : moved <= 0 ? 0
@@ -112,27 +140,17 @@ public sealed class UsageTable : GroupSeries<Group>
         }
     }
 
-    /// <summary>Has to be called once after reading it.</summary>
-    public UsageTable Prepare()
-    {
-        Hold(groups ?? []);
-        groups = null;
-        MeasureCover(Has);
-        return this;
-    }
-
     /// <summary>Takes in a tick. False if the span has to be read again.</summary>
     public bool Merge(UsageTable tick)
     {
-        tick.Hold(tick.groups ?? []);
-        tick.groups = null;
-        if (tick.Last <= Last)
-        {
-            return true;
-        }
-        if (!Introduce(tick))
+        bool known = tick.Last == Last;
+        if ((!known && !ContinuesWith(tick)) || !Introduce(tick))
         {
             return false;
+        }
+        if (known)
+        {
+            return true;
         }
         foreach ((int step, float share) in MakeRoom(tick.Last, tick.Step, SlideAll))
         {
@@ -148,7 +166,8 @@ public sealed class UsageTable : GroupSeries<Group>
             MixGroups(tick, step, share);
         }
         Last = tick.Last;
-        (Memory, Threads, NetworkFull, Traced) = (tick.Memory, tick.Threads, tick.NetworkFull, tick.Traced);
+        (Memory, Threads, NetworkFull) = (tick.Memory, tick.Threads, tick.NetworkFull);
+        Traced |= tick.Traced; // there is not traffic in every second
         if (tick.WslMemory > 0)
         {
             (WslMemory, SwapTotal) = (tick.WslMemory, tick.SwapTotal);
@@ -188,6 +207,8 @@ public sealed class UsageTable : GroupSeries<Group>
 
         var average = new UsageTable
         {
+            Range = newest.Range,
+            Mode = newest.Mode,
             From = newest.From,
             Step = newest.Step,
             Steps = 1,
@@ -196,7 +217,7 @@ public sealed class UsageTable : GroupSeries<Group>
             Memory = newest.Memory,
             WslMemory = newest.WslMemory,
             SwapTotal = newest.SwapTotal,
-            Traced = newest.Traced,
+            Traced = ticks.Any(t => t.Traced),
             NetworkFull = newest.NetworkFull,
             wsl = Means(t => t.wsl),
             windows = Means(t => t.windows),

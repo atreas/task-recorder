@@ -61,12 +61,22 @@ public class FormatTests
     [Theory]
     [InlineData("2.5", 2.5)]
     [InlineData("2,5", 2.5)]
-    [InlineData("0", 7)]
-    [InlineData("-3", 7)]
-    [InlineData("lots", 7)]
-    [InlineData("1e999", 7)]
-    public void Settings_that_make_no_sense_stay_as_they_were(string text, double number) =>
-        Assert.Equal(number, SettingsDialog.Number(text, before: 7));
+    [InlineData(" 1000 ", 1000d)]
+    [InlineData("0.125", .125)]
+    [InlineData("1,000", null)]
+    [InlineData("1.000", null)]
+    [InlineData("10,000,000", null)]
+    [InlineData("0", null)]
+    [InlineData("-3", null)]
+    [InlineData("lots", null)]
+    [InlineData("", null)]
+    public void Only_clear_numbers_are_accepted(string text, double? number) => Assert.Equal(number, SettingsDialog.Number(text));
+
+    [Theory]
+    [InlineData("permission was not granted", "Permission was not granted.")]
+    [InlineData("It works!", "It works!")]
+    [InlineData("", "")]
+    public void Messages_are_sentences(string text, string sentence) => Assert.Equal(sentence, Format.Sentence(text));
 
     [Theory]
     [InlineData("photo studio", "Ph")]

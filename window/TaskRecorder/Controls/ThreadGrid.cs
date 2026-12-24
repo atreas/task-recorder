@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
-using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using TaskRecorder.Model;
@@ -12,8 +12,7 @@ namespace TaskRecorder.Controls;
 
 /// <summary>
 /// A small graph for each thread of the processor, always of the last 60
-/// seconds and of the whole PC. None of it is in the history: it starts empty
-/// and fills up while it is open.
+/// seconds and of the whole PC. Older ones are not in the history.
 /// </summary>
 public sealed class ThreadGrid : FlowingChart
 {
@@ -22,34 +21,23 @@ public sealed class ThreadGrid : FlowingChart
     private const double HeaderHeight = 16;
     private const long LongestHole = 3000; // ms
 
+    private static readonly TimeRange Visible = TimeRange.LastMinute;
+
     private static readonly Pen Line = Palette.Pen(Palette.Of(Metric.Cpu), 1.4);
     private static readonly Brush Area = Palette.Tint(Metric.Cpu, .25);
     private static readonly Pen BoxEdge = Palette.Pen(Palette.StrongEdge, 1);
 
-    /// <summary>The load of every thread in a tick, in percent.</summary>
-    private readonly struct Tick(long end, long length, int[] loads)
-    {
-        public long End { get; } = end;
-
-        public long Start { get; } = end - length;
-
-        public double Middle => (Start + End) / 2.0;
-
-        public int[] Loads { get; } = loads;
-    }
-
-    private readonly List<Tick> ticks = [];
     private readonly DrawingVisual tip = new();
-    private int count;
+    private IReadOnlyList<ThreadTick> ticks = [];
+    private int count = Environment.ProcessorCount;
     private int? over;
     private bool lookingBack;
 
     public ThreadGrid()
     {
-        Lag = 2600;
+        (Span, Lag) = (Visible.Length, Visible.Lag);
         Flowing = true;
         AddVisualChild(tip);
-        AutomationProperties.SetName(this, "Load of each processor thread over the last 60 seconds");
     }
 
     protected override int VisualChildrenCount => 2;
@@ -63,16 +51,12 @@ public sealed class ThreadGrid : FlowingChart
             _ => 16,
         };
 
-    private bool Fits => count > 0 && ActualWidth >= 200 && ActualHeight >= 36;
+    private string Header =>
+        lookingBack
+            ? "Threads are only shown live, they are not in the history. Press “Now” to go back."
+            : "Each thread of the whole PC, last 60 seconds";
 
-    /// <summary>Empties the graphs, before they are shown.</summary>
-    public void Clear(int threads)
-    {
-        ticks.Clear();
-        count = threads;
-        Halt();
-        Refresh();
-    }
+    private bool Fits => count > 0 && ActualWidth >= 200 && ActualHeight >= 36;
 
     /// <summary>Whether the rest of the window shows the past, of which there is nothing here.</summary>
     public void SetLookingBack(bool value)
@@ -88,31 +72,38 @@ public sealed class ThreadGrid : FlowingChart
         Refresh();
     }
 
-    public void Add(long end, long length, int[]? loads)
+    /// <param name="lastMinute">What the threads did, the oldest tick first.</param>
+    public void Show(IReadOnlyList<ThreadTick> lastMinute)
     {
-        const long Spare = 10_000;
-        if (loads is not { Length: > 0 } || (ticks.Count > 0 && ticks[ticks.Count - 1].End >= end))
+        if (lastMinute == ticks)
         {
-            return;
+            return; // they are drawn, and move by themselves
         }
-        ticks.Add(new Tick(end, length, loads));
-        ticks.RemoveAll(t => t.End < end - Span - Spare);
-        count = loads.Length;
+        ticks = lastMinute;
+        if (ticks.Count > 0)
+        {
+            count = ticks[ticks.Count - 1].Loads.Length;
+        }
         Refresh();
     }
 
     protected override Visual GetVisualChild(int index) => index == 0 ? base.GetVisualChild(0) : tip;
 
+    protected override AutomationPeer OnCreateAutomationPeer() => new PaintedPeer(this, Describe);
+
+    private string Describe() =>
+        ticks.Count == 0 || lookingBack
+            ? Header
+            : $"{Header}. Now: {string.Join(", ", ticks[ticks.Count - 1].Loads.Select((load, i) => $"thread {i} {load}%"))}";
+
     protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters) =>
         new PointHitTestResult(this, hitTestParameters.HitPoint);
-
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) => Refresh();
 
     protected override void OnMouseMove(MouseEventArgs e) => HoverAt(e.GetPosition(this));
 
     protected override void OnMouseLeave(MouseEventArgs e) => HoverAt(new Point(-1, -1));
 
-    public void HoverAt(Point point)
+    private void HoverAt(Point point)
     {
         int? found = null;
         for (int i = 0; Fits && i < count; i++)
@@ -142,7 +133,7 @@ public sealed class ThreadGrid : FlowingChart
         }
     }
 
-    private void Refresh()
+    public override void Refresh()
     {
         if (!Fits)
         {
@@ -178,10 +169,7 @@ public sealed class ThreadGrid : FlowingChart
         {
             return;
         }
-        string header = lookingBack
-            ? "Threads are only shown live, they are not in the history. Press “Now” to go back."
-            : "Each thread of the whole PC, last 60 seconds";
-        drawingContext.DrawText(Painting.Text(this, header, 11, Palette.Dim), new Point(0, 0));
+        drawingContext.DrawText(Painting.Text(this, Header, 11, Palette.Dim), new Point(0, 0));
         for (int i = 0; i < count; i++)
         {
             Rect cell = Cell(i);
@@ -208,7 +196,9 @@ public sealed class ThreadGrid : FlowingChart
         for (int i = 0; i < count; i++)
         {
             Rect cell = cells[i];
-            context.PushClip(new RectangleGeometry(new Rect(cell.Left, cell.Top, cell.Width + ColumnGap, cell.Height)));
+            var reach = new RectangleGeometry(new Rect(cell.Left, cell.Top, cell.Width + ColumnGap, cell.Height));
+            reach.Freeze();
+            context.PushClip(reach);
             foreach (List<Point> stretch in Stretches(i, cell))
             {
                 if (stretch.Count > 1)
@@ -242,21 +232,21 @@ public sealed class ThreadGrid : FlowingChart
         const long Second = 1000;
         long bundleLength = Second * Math.Max(1, (long)Math.Ceiling(Closest / (Second * PixelsPerMs)));
         var points = new List<Point>();
-        var bundle = new List<Tick>();
+        var bundle = new List<ThreadTick>();
         void Finish()
         {
             if (bundle.Count > 0)
             {
-                double x = cell.Right + (bundle.Average(t => t.Middle) - DrawnAt) * PixelsPerMs;
+                double x = cell.Right + (bundle.Average(t => (t.Start + t.End) / 2.0) - DrawnAt) * PixelsPerMs;
                 points.Add(new Point(x, cell.Bottom - Inset - bundle.Average(t => t.Loads[thread]) / 100 * (cell.Height - 2 * Inset)));
                 bundle.Clear();
             }
         }
-        foreach (Tick tick in ticks.Where(t => thread < t.Loads.Length))
+        foreach (ThreadTick tick in ticks.Where(t => thread < t.Loads.Length))
         {
             if (bundle.Count > 0 && bundle[0].End / bundleLength != tick.End / bundleLength)
             {
-                Tick last = bundle[bundle.Count - 1];
+                ThreadTick last = bundle[bundle.Count - 1];
                 Finish();
                 if (tick.Start - last.End > LongestHole)
                 {

@@ -1,10 +1,9 @@
-using System.Collections.Generic;
 using System.Runtime.Serialization;
 
 namespace TaskRecorder.Model;
 
-// The rest of what the recorder sends and takes. Its side of it is in
-// internal/recorder/api.go, live.go and stop.go.
+// What the recorder sends and takes, besides the tables. Its side of this is in
+// internal/recorder: api.go, live.go, settings.go, stop.go and threads.go.
 
 [DataContract]
 public sealed class Disk
@@ -101,6 +100,36 @@ public sealed class RunningProcess
     public int Children { get; set; }
 }
 
+/// <summary>What this program itself uses, window included.</summary>
+[DataContract]
+public sealed class Cost
+{
+    /// <summary>In percent of one processor thread.</summary>
+    [DataMember(Name = "cpu")]
+    public double Cpu { get; set; }
+
+    /// <summary>In MB.</summary>
+    [DataMember(Name = "mb")]
+    public long Memory { get; set; }
+}
+
+/// <summary>What each thread of the processor did in one tick.</summary>
+[DataContract]
+public sealed class ThreadTick
+{
+    [DataMember(Name = "end")]
+    public long End { get; set; }
+
+    [DataMember(Name = "ms")]
+    public long Length { get; set; }
+
+    /// <summary>In percent.</summary>
+    [DataMember(Name = "loads")]
+    public int[] Loads { get; set; } = [];
+
+    public long Start => End - Length;
+}
+
 /// <summary>What is only known about the present.</summary>
 [DataContract]
 public sealed class Present
@@ -108,11 +137,14 @@ public sealed class Present
     [DataMember(Name = "machine")]
     public Machine? Machine { get; set; }
 
+    [DataMember(Name = "own")]
+    public Cost? Own { get; set; }
+
     [DataMember(Name = "proc")]
     public RunningProcess? Process { get; set; }
 
-    [DataMember(Name = "cores")]
-    public int[]? Threads { get; set; }
+    [DataMember(Name = "threads")]
+    public ThreadTick? Threads { get; set; }
 }
 
 /// <summary>One tick.</summary>
@@ -130,7 +162,7 @@ public sealed class LiveAnswer
 }
 
 [DataContract]
-public sealed class Settings
+public sealed record Settings
 {
     [DataMember(Name = "warnFree")]
     public bool WarnFree { get; set; }
@@ -182,6 +214,7 @@ public sealed class Status
     public long Oldest { get; set; }
 }
 
+/// <summary>What the user has changed. The rest stays as it is.</summary>
 [DataContract]
 public sealed class SettingsChange
 {
@@ -205,8 +238,9 @@ public sealed class StopRequest
     [DataMember(Name = "really")]
     public bool Really { get; set; }
 
+    /// <summary>The keys of the processes that the user has seen in the list. Others stay.</summary>
     [DataMember(Name = "keys")]
-    public IReadOnlyList<string> Agreed { get; set; } = [];
+    public string[] Agreed { get; set; } = [];
 }
 
 [DataContract]
@@ -231,13 +265,15 @@ public sealed class StopItem
 [DataContract]
 public sealed class StopAnswer
 {
+    /// <summary>What would be stopped, or what was.</summary>
     [DataMember(Name = "procs")]
     public StopItem[] Processes { get; set; } = [];
 
-    /// <summary>The number of processes that must not be stopped.</summary>
+    /// <summary>The number of processes in the group that must not be stopped.</summary>
     [DataMember(Name = "kept")]
     public int Kept { get; set; }
 }
 
+/// <summary>For requests and answers that say nothing.</summary>
 [DataContract]
-public sealed class Empty { }
+public sealed class Nothing { }

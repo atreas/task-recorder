@@ -33,6 +33,8 @@ public static class ProgramIcons
         TaskRecorder,
     }
 
+    private static readonly string WindowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\";
+
     private static readonly Dictionary<string, ImageSource?> byFile = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<App, ImageSource?> byApp = [];
 
@@ -102,10 +104,7 @@ public static class ProgramIcons
 
     private static bool IsPartOfWindows(Group group) =>
         group.Program is "Memory compression" or "Registry" or "System"
-        || (group.Exe ?? "").StartsWith(
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\",
-            StringComparison.OrdinalIgnoreCase
-        );
+        || (group.Exe ?? "").StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase);
 
     private static ImageSource? OfApp(App app)
     {

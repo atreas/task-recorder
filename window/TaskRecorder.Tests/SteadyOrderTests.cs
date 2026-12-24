@@ -8,9 +8,20 @@ namespace TaskRecorder.Tests;
 
 public class SteadyOrderTests
 {
-    private DateTime now = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private TimeSpan now = TimeSpan.FromHours(1);
 
-    private static Group[] Rows(string keys) => [.. keys.Select(k => new Group { Key = k.ToString() })];
+    private static Group[] Rows(string keys) =>
+        [
+            .. keys.Select(k => new Group
+            {
+                Key = k.ToString(),
+                Name = $"Name of {k}",
+                Values =
+                [
+                    [7f],
+                ],
+            }),
+        ];
 
     private static string Keys(IEnumerable<Group> rows) => string.Concat(rows.Select(r => r.Key));
 
@@ -30,12 +41,16 @@ public class SteadyOrderTests
     }
 
     [Fact]
-    public void New_rows_wait_at_the_end_and_ended_ones_stay()
+    public void New_rows_wait_at_the_end_and_ended_ones_stay_without_numbers()
     {
         SteadyOrder<Group> order = Order();
         order.Arrange(Rows("abc"), "memory", live: true);
 
-        Assert.Equal("abcx", Keys(order.Arrange(Rows("xca"), "memory", live: true)));
+        IReadOnlyList<Group> rows = order.Arrange(Rows("xca"), "memory", live: true);
+
+        Assert.Equal("abcx", Keys(rows));
+        Assert.Equal("Name of b", rows[1].Name);
+        Assert.Equal([7, 0, 7, 7], rows.Select(r => r.At(Metric.Cpu, 0)));
     }
 
     [Fact]
@@ -65,9 +80,19 @@ public class SteadyOrderTests
         var recent = new RecentTicks<UsageTable>();
         for (int i = 1; i <= 9; i++)
         {
-            recent.Add(new UsageTable { Step = 1020, Last = i });
+            recent.Add(new UsageTable { Step = 1000, Last = i * 1000 });
         }
 
-        Assert.Equal([5, 6, 7, 8, 9], recent.All.Select(t => t.Last));
+        Assert.Equal([5000, 6000, 7000, 8000, 9000], recent.All.Select(t => t.Last));
+    }
+
+    [Fact]
+    public void Ticks_from_before_the_clock_was_set_back_are_gone()
+    {
+        var recent = new RecentTicks<UsageTable>();
+        recent.Add(new UsageTable { Step = 1000, Last = 90_000 });
+        recent.Add(new UsageTable { Step = 1000, Last = 10_000 });
+
+        Assert.Equal([10_000], recent.All.Select(t => t.Last));
     }
 }

@@ -1,0 +1,37 @@
+<UserControl
+  x:Class="TaskRecorder.Views.SubjectHeader"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+>
+  <DockPanel Height="42">
+    <Button
+      x:Name="ShowAllButton"
+      Margin="8,0,0,0"
+      VerticalAlignment="Top"
+      Content="Show all"
+      DockPanel.Dock="Right"
+      ToolTip="Back to the whole system (Esc)"
+      Visibility="Collapsed"
+    />
+    <Button
+      x:Name="StopButton"
+      Margin="8,0,0,0"
+      VerticalAlignment="Top"
+      DockPanel.Dock="Right"
+      Style="{StaticResource StopButton}"
+      Visibility="Collapsed"
+    />
+    <Image
+      x:Name="IconImage"
+      Width="32"
+      Height="32"
+      Margin="0,2,10,0"
+      VerticalAlignment="Top"
+      RenderOptions.BitmapScalingMode="HighQuality"
+    />
+    <StackPanel>
+      <TextBlock x:Name="NameText" Style="{StaticResource Heading}" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="AboutText" Style="{StaticResource DimText}" TextTrimming="CharacterEllipsis" />
+    </StackPanel>
+  </DockPanel>
+</UserControl>

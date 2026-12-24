@@ -53,6 +53,12 @@ public static class Format
         : text.Length <= length ? text
         : text.Substring(0, length) + "…";
 
+    /// <summary>"permission was not granted" → "Permission was not granted."</summary>
+    public static string Sentence(string text) =>
+        text.Length == 0
+            ? text
+            : char.ToUpperInvariant(text[0]) + text.Substring(1) + (char.IsPunctuation(text[text.Length - 1]) ? "" : ".");
+
     // ---- times
 
     public static long ToUnixMs(DateTime utc) => (long)(utc - Epoch).TotalMilliseconds;

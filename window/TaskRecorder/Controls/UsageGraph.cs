@@ -20,7 +20,7 @@ public sealed class UsageGraph : FlowingChart
     public Series? Data { get; set; }
 
     /// <summary>The value of each metric in each step. NaN means that nothing is known.</summary>
-    public float[][] Percent { get; set; } = [];
+    public float[][] Percent { get; } = new float[Metrics.Shown][];
 
     public bool[] Shown { get; } = [true, true, true, true];
 
@@ -47,8 +47,7 @@ public sealed class UsageGraph : FlowingChart
         return (int)Math.Max(0, Math.Min(Data.Steps - 1, Math.Floor((time - Data.From) / Data.Step)));
     }
 
-    /// <summary>Has to be called after something above has changed.</summary>
-    public void Refresh()
+    public override void Refresh()
     {
         if (!Fits)
         {
@@ -58,8 +57,6 @@ public sealed class UsageGraph : FlowingChart
         DrawLines();
         InvalidateVisual();
     }
-
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) => Refresh();
 
     protected override void OnRender(DrawingContext drawingContext)
     {
@@ -90,7 +87,9 @@ public sealed class UsageGraph : FlowingChart
 
     private void DrawLines()
     {
-        Frame.Clip = new RectangleGeometry(Plot);
+        var visible = new RectangleGeometry(Plot);
+        visible.Freeze();
+        Frame.Clip = visible;
         using DrawingContext context = Lines.RenderOpen();
         for (int m = Percent.Length - 1; m >= 0; m--) // CPU on top
         {
@@ -124,8 +123,8 @@ public sealed class UsageGraph : FlowingChart
     }
 
     /// <summary>
-    /// The points of a line, in pieces where nothing is known for a while. Steps
-    /// closer together than 4 pixels become one point: their average, or the
+    /// The points of a line. It has gaps where nothing is known for a while.
+    /// Steps that are too close together become one point: their average, or the
     /// highest where that stands out, so that no short spike is lost.
     /// </summary>
     private IEnumerable<List<Point>> Stretches(float[] values)

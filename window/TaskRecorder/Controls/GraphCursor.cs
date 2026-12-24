@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using TaskRecorder.Model;
@@ -33,6 +35,7 @@ public sealed class GraphCursor : FrameworkElement
     private static readonly Brush HoverLine = Palette.Brush(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
 
     private readonly UsageGraph graph;
+    private int? step;
     private double? hover;
 
     public GraphCursor(UsageGraph graph)
@@ -45,31 +48,46 @@ public sealed class GraphCursor : FrameworkElement
 
     public event EventHandler<int>? Picked;
 
-    /// <summary>The step that is picked, or null for now.</summary>
-    public int? Step { get; set; }
-
-    /// <summary>What to say about a step.</summary>
+    /// <summary>What to say about a step. Nothing if it is not known.</summary>
     public Func<int, IReadOnlyList<TipLine>> Describe { get; set; } = _ => [];
 
-    /// <summary>Whether a step can be described.</summary>
-    public Func<int, bool> Known { get; set; } = _ => false;
-
-    /// <summary>Shows the box as if the pointer were there.</summary>
-    public void HoverAt(double? x)
+    /// <param name="picked">The step that is picked, or null for now.</param>
+    public void Show(int? picked)
     {
-        hover = x;
+        step = picked;
         InvalidateVisual();
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new PaintedValuePeer(this, Say);
 
     protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters) =>
         new PointHitTestResult(this, hitTestParameters.HitPoint);
 
-    private void Pick(int step)
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => InvalidateVisual();
+
+    private string Say()
+    {
+        if (step is not int picked || graph.Data is not { } data)
+        {
+            return "Now";
+        }
+        IEnumerable<string> numbers = Describe(picked).Select(l => $"{l.Name} {l.Value}");
+        return string.Join(", ", numbers.Prepend(Format.Stamp(data.EndOf(picked), data.ToTheSecond)));
+    }
+
+    private void Pick(int wanted)
     {
         if (graph.Data != null)
         {
-            Picked?.Invoke(this, Math.Max(0, Math.Min(step, graph.Data.Steps - 1)));
+            Picked?.Invoke(this, Math.Max(0, Math.Min(wanted, graph.Data.Steps - 1)));
+            (UIElementAutomationPeer.FromElement(this) as PaintedValuePeer)?.Changed();
         }
+    }
+
+    private void HoverAt(double? x)
+    {
+        hover = x;
+        InvalidateVisual();
     }
 
     private double XOf(MouseEventArgs e) => Math.Max(0, Math.Min(graph.Plot.Right - 1, e.GetPosition(this).X));
@@ -87,9 +105,9 @@ public sealed class GraphCursor : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         HoverAt(XOf(e));
-        if (IsMouseCaptured && graph.StepAt(XOf(e)) is int step && step != Step)
+        if (IsMouseCaptured && graph.StepAt(XOf(e)) is int under && under != step)
         {
-            Pick(step);
+            Pick(under);
         }
     }
 
@@ -107,7 +125,7 @@ public sealed class GraphCursor : FrameworkElement
         };
         if (by != 0)
         {
-            Pick((Step ?? graph.StepAt(graph.Plot.Right - 1)) + by);
+            Pick((step ?? graph.StepAt(graph.Plot.Right - 1)) + by);
             e.Handled = true;
         }
     }
@@ -123,7 +141,7 @@ public sealed class GraphCursor : FrameworkElement
             return;
         }
         Rect plot = graph.Plot;
-        if (Step is int picked)
+        if (step is int picked)
         {
             double x = graph.XOf(data.From + (picked + .5) * data.Step);
             if (x >= plot.Left && x <= plot.Right)
@@ -138,10 +156,11 @@ public sealed class GraphCursor : FrameworkElement
         if (hover is double at)
         {
             drawingContext.DrawRectangle(HoverLine, null, new Rect(at, plot.Top, 1, plot.Height));
-            int step = graph.StepAt(at);
-            if (Known(step))
+            int under = graph.StepAt(at);
+            IReadOnlyList<TipLine> lines = Describe(under);
+            if (lines.Count > 0)
             {
-                DrawBox(drawingContext, at, Format.Stamp(data.EndOf(step), data.Step < 60_000), Describe(step));
+                DrawBox(drawingContext, at, Format.Stamp(data.EndOf(under), data.ToTheSecond), lines);
             }
         }
     }

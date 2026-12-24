@@ -18,6 +18,8 @@ public sealed class TimeRange(string name, long step, int steps, long lag)
         new("7 days", 1_800_000, 336, 0),
     ];
 
+    public static readonly TimeRange LastMinute = All[0];
+
     /// <summary>The longest range that still shows single spikes.</summary>
     public const int Detailed = 2;
 
@@ -26,6 +28,8 @@ public sealed class TimeRange(string name, long step, int steps, long lag)
     public long Step { get; } = step;
 
     public long Lag { get; } = lag;
+
+    public int Steps { get; } = steps;
 
     public long Length { get; } = step * steps;
 

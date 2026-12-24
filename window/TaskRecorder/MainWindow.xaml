@@ -4,6 +4,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:c="clr-namespace:TaskRecorder.Controls"
   xmlns:t="clr-namespace:TaskRecorder.Theme"
+  xmlns:v="clr-namespace:TaskRecorder.Views"
   Width="1400"
   Height="940"
   MinWidth="960"
@@ -20,26 +21,20 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- What to show -->
     <DockPanel LastChildFill="False">
-      <c:ChoiceBar x:Name="Sides" />
+      <c:ChoiceBar x:Name="SideChoice" />
       <Button x:Name="SettingsButton" Margin="4,0,0,0" Content="Alerts and settings" DockPanel.Dock="Right" />
-      <ToggleButton
+      <c:SwitchButton
         x:Name="ZoomButton"
         Margin="8,0,0,0"
         Content="Zoom graph"
         DockPanel.Dock="Right"
         ToolTip="Off: the scale always goes up to 100%. On: the scale fits the highest line shown."
       />
-      <c:ChoiceBar x:Name="Ranges" DockPanel.Dock="Right" />
+      <c:ChoiceBar x:Name="RangeChoice" DockPanel.Dock="Right" />
     </DockPanel>
 
-    <!-- Moments worth a look -->
-    <DockPanel Grid.Row="1" Margin="0,8,0,0">
-      <TextBlock Margin="0,0,10,4" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="Jump to" />
-      <Button x:Name="AllIncidentsButton" Margin="8,0,0,4" DockPanel.Dock="Right" Visibility="Collapsed" />
-      <WrapPanel x:Name="Incidents" Height="32" ClipToBounds="True" />
-    </DockPanel>
+    <v:IncidentBar x:Name="Incidents" Grid.Row="1" Margin="0,8,0,0" />
 
     <Border
       x:Name="Trouble"
@@ -51,7 +46,10 @@
       CornerRadius="5"
       Visibility="Collapsed"
     >
-      <TextBlock x:Name="TroubleText" TextWrapping="Wrap" />
+      <DockPanel>
+        <Button x:Name="StartButton" Margin="12,0,0,0" Content="Start recording" DockPanel.Dock="Right" />
+        <TextBlock x:Name="TroubleText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" TextWrapping="Wrap" />
+      </DockPanel>
     </Border>
 
     <Grid Grid.Row="3" Margin="0,6,0,0">
@@ -61,104 +59,13 @@
         <ColumnDefinition Width="1*" MinWidth="360" />
       </Grid.ColumnDefinitions>
 
-      <!-- The apps -->
       <Border Padding="10,8" Background="{x:Static t:Palette.Card}" CornerRadius="7">
-        <Grid>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition />
-          </Grid.RowDefinitions>
-          <DockPanel Margin="0,0,0,6">
-            <c:ChoiceBar x:Name="Modes" Margin="10,0,-4,0" DockPanel.Dock="Right" />
-            <Grid Margin="2,0,0,0">
-              <TextBox x:Name="FilterBox" Padding="7,5,28,5" AutomationProperties.Name="Filter apps" />
-              <TextBlock
-                x:Name="FilterHint"
-                Margin="11,0,0,0"
-                VerticalAlignment="Center"
-                IsHitTestVisible="False"
-                Style="{StaticResource DimText}"
-                Text="Type to filter"
-              />
-              <Button
-                x:Name="ClearButton"
-                Margin="0,0,3,0"
-                Padding="7,2"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                AutomationProperties.Name="Clear filter"
-                BorderThickness="0"
-                Content="✕"
-                ToolTip="Clear (Esc)"
-                Visibility="Collapsed"
-              />
-            </Grid>
-          </DockPanel>
-          <TextBlock
-            x:Name="EmptyText"
-            Grid.Row="1"
-            Margin="0,60,0,0"
-            HorizontalAlignment="Center"
-            Style="{StaticResource DimText}"
-            Visibility="Collapsed"
-          />
-          <ListView
-            x:Name="GroupList"
-            Grid.Row="1"
-            Background="Transparent"
-            BorderThickness="0"
-            IsTextSearchEnabled="False"
-            ItemContainerStyle="{StaticResource GroupRow}"
-            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-            SelectionMode="Single"
-            VirtualizingPanel.VirtualizationMode="Recycling"
-          >
-            <ListView.View>
-              <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
-                <GridViewColumn Width="300" CellTemplate="{StaticResource NameCell}">
-                  <GridViewColumnHeader x:Name="NameHeader" HorizontalContentAlignment="Left" />
-                </GridViewColumn>
-                <GridViewColumn Width="72">
-                  <GridViewColumnHeader x:Name="CpuHeader" HorizontalContentAlignment="Right" />
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <c:NumberCell Metric="Cpu" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Width="86">
-                  <GridViewColumnHeader x:Name="MemoryHeader" HorizontalContentAlignment="Right" />
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <c:NumberCell Metric="Memory" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Width="86">
-                  <GridViewColumnHeader x:Name="DiskHeader" HorizontalContentAlignment="Right" />
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <c:NumberCell Metric="Disk" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Width="86">
-                  <GridViewColumnHeader x:Name="NetworkHeader" HorizontalContentAlignment="Right" />
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <c:NumberCell Metric="Network" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-              </GridView>
-            </ListView.View>
-          </ListView>
-        </Grid>
+        <v:AppList x:Name="Apps" />
       </Border>
 
       <GridSplitter Grid.Column="1" Width="10" HorizontalAlignment="Stretch" Background="Transparent" ResizeBehavior="PreviousAndNext" />
 
-      <!-- The whole PC, or the chosen app -->
+      <!-- The whole PC, or what is chosen in the list -->
       <Border Grid.Column="2" Padding="14,10" Background="{x:Static t:Palette.Card}" CornerRadius="7">
         <Grid>
           <Grid.RowDefinitions>
@@ -167,75 +74,14 @@
             <RowDefinition Height="1*" />
             <RowDefinition Height="1*" />
           </Grid.RowDefinitions>
-          <DockPanel Height="42">
-            <Button
-              x:Name="ShowAllButton"
-              Margin="8,0,0,0"
-              VerticalAlignment="Top"
-              Content="Show all"
-              DockPanel.Dock="Right"
-              ToolTip="Back to the whole system (Esc)"
-              Visibility="Collapsed"
-            />
-            <Button
-              x:Name="StopButton"
-              Margin="8,0,0,0"
-              VerticalAlignment="Top"
-              DockPanel.Dock="Right"
-              Style="{StaticResource StopButton}"
-              Visibility="Collapsed"
-            />
-            <Image
-              x:Name="SubjectIcon"
-              Width="32"
-              Height="32"
-              Margin="0,2,10,0"
-              VerticalAlignment="Top"
-              RenderOptions.BitmapScalingMode="HighQuality"
-            />
-            <StackPanel>
-              <TextBlock x:Name="SubjectName" Style="{StaticResource Heading}" TextTrimming="CharacterEllipsis" />
-              <TextBlock x:Name="SubjectAbout" Style="{StaticResource DimText}" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-          </DockPanel>
-          <UniformGrid x:Name="Chips" Grid.Row="1" Margin="0,8,-6,0" Rows="1" />
-
-          <!-- In front of what is below, because the graph's tooltip may reach over it. -->
-          <Grid Grid.Row="2" Margin="0,8,0,0" Panel.ZIndex="1">
-            <Grid.RowDefinitions>
-              <RowDefinition x:Name="ThreadsRow" />
-              <RowDefinition x:Name="GraphRow" />
-            </Grid.RowDefinitions>
-            <c:ThreadGrid x:Name="ThreadGrid" Margin="0,0,0,8" Panel.ZIndex="1" />
-            <c:UsageGraph x:Name="Graph" Grid.Row="1" />
-            <Decorator x:Name="CursorHost" Grid.Row="1" />
-          </Grid>
-
-          <Grid Grid.Row="3" Margin="0,8,0,0">
-            <UniformGrid x:Name="SystemPane" Margin="0,0,-18,0" Columns="2" Rows="2" />
-            <DockPanel x:Name="ProcessesPane" Visibility="Collapsed">
-              <TextBlock x:Name="ProcessesTitle" Margin="0,0,0,2" DockPanel.Dock="Top" Style="{StaticResource DimText}" />
-              <ListBox
-                x:Name="ProcessList"
-                Margin="-4,0"
-                Background="Transparent"
-                BorderThickness="0"
-                IsTextSearchEnabled="False"
-                ItemContainerStyle="{StaticResource ProcessRow}"
-                ItemTemplate="{StaticResource ProcessCell}"
-                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-              />
-            </DockPanel>
-            <DockPanel x:Name="ProcessPane" Visibility="Collapsed">
-              <DockPanel x:Name="ProcessBar" Margin="0,0,0,6" DockPanel.Dock="Top" LastChildFill="False">
-                <Button x:Name="BackButton" Padding="10,4" Content="‹ Processes" />
-                <Button x:Name="CopyButton" Margin="6,0,0,0" Padding="10,4" Content="Copy command" DockPanel.Dock="Right" />
-                <Button x:Name="FolderButton" Padding="10,4" Content="Open folder" DockPanel.Dock="Right" />
-              </DockPanel>
-              <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="ProcessDetails" Margin="0,0,8,0" />
-              </ScrollViewer>
-            </DockPanel>
+          <v:SubjectHeader x:Name="Header" />
+          <v:MetricBar x:Name="MetricBar" Grid.Row="1" Margin="0,8,-6,0" />
+          <!-- In front of what is below, because the box at the pointer may reach over it. -->
+          <v:GraphArea x:Name="Graph" Grid.Row="2" Margin="0,8,0,0" Panel.ZIndex="1" />
+          <Grid x:Name="Panes" Grid.Row="3" Margin="0,8,0,0">
+            <v:SystemDetails x:Name="SystemPane" />
+            <v:MemberList x:Name="MembersPane" Visibility="Collapsed" />
+            <v:ProcessDetails x:Name="ProcessPane" Visibility="Collapsed" />
           </Grid>
         </Grid>
       </Border>

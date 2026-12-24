@@ -2,16 +2,17 @@ using System;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using TaskRecorder.Model;
 
 namespace TaskRecorder;
 
-/// <summary>How the window was left, for the next time.</summary>
+/// <summary>How the window looks. It is the same the next time.</summary>
 [DataContract]
 public sealed class Look
 {
     private string path = "";
 
-    /// <summary>Whether the scale of the graph fits the lines, or always goes to 100 %.</summary>
+    /// <summary>Whether the scale of the graph fits the lines. Otherwise it always goes to 100 %.</summary>
     [DataMember(Name = "zoom")]
     public bool Zoom { get; set; }
 
@@ -20,8 +21,9 @@ public sealed class Look
 
     /// <summary>One bit for each metric whose line is hidden.</summary>
     [DataMember(Name = "hidden")]
-    public int Hidden { get; set; }
+    public int Hidden { get; private set; }
 
+    /// <summary>The position in <see cref="TimeRange.All"/>.</summary>
     [DataMember(Name = "range")]
     public int Range { get; set; }
 
@@ -31,6 +33,9 @@ public sealed class Look
     [DataMember(Name = "height")]
     public double Height { get; set; }
 
+    [DataMember(Name = "maximized")]
+    public bool Maximized { get; set; }
+
     public static Look Load(string folder)
     {
         string path = Path.Combine(folder, "window.json");
@@ -38,7 +43,7 @@ public sealed class Look
         try
         {
             using FileStream file = File.OpenRead(path);
-            look = (Look)new DataContractJsonSerializer(typeof(Look)).ReadObject(file);
+            look = (Look?)new DataContractJsonSerializer(typeof(Look)).ReadObject(file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SerializationException)
         {
@@ -46,6 +51,7 @@ public sealed class Look
         }
         look ??= new Look();
         look.path = path;
+        look.Range = Math.Max(0, Math.Min(TimeRange.All.Count - 1, look.Range));
         return look;
     }
 
@@ -59,6 +65,19 @@ public sealed class Look
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Then the window starts with its usual look the next time.
+        }
+    }
+
+    public bool Shows(Metric metric) => (Hidden & (1 << (int)metric)) == 0;
+
+    /// <summary>Hides or shows a line of the graph. Hiding the last one brings all of them back.</summary>
+    public void Toggle(Metric metric)
+    {
+        const int All = (1 << Metrics.Shown) - 1;
+        Hidden ^= 1 << (int)metric;
+        if ((Hidden & All) == All)
+        {
+            Hidden = 0;
         }
     }
 }

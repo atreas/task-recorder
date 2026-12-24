@@ -9,21 +9,23 @@
   WindowStartupLocation="CenterOwner"
 >
   <StackPanel Margin="20">
-    <TextBlock x:Name="Question" Style="{StaticResource Heading}" />
-    <TextBlock x:Name="Warning" Margin="0,2,0,8" Style="{StaticResource DimText}" Text="Unsaved work in them is lost." />
+    <TextBlock x:Name="Question" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Heading}" TextWrapping="Wrap" />
+    <TextBlock x:Name="Explanation" Margin="0,2,0,8" Style="{StaticResource DimText}" TextWrapping="Wrap" />
     <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
-      <ItemsControl x:Name="Processes">
+      <ItemsControl x:Name="Processes" AutomationProperties.Name="Processes">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <TextBlock Margin="0,2,8,2" Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Command}" />
+            <TextBlock Margin="0,2,8,2" TextTrimming="CharacterEllipsis" ToolTip="{Binding Command}">
+              <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  ·  PID " /><Run Text="{Binding Pid, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Memory, Mode=OneWay}" /><Run Text=" MB  ·  " /><Run Text="{Binding Command, Mode=OneWay}" />
+            </TextBlock>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </ScrollViewer>
-    <TextBlock x:Name="Kept" Margin="0,10,0,0" Style="{StaticResource DimText}" TextWrapping="Wrap" />
+    <TextBlock x:Name="Kept" Margin="0,10,0,0" Style="{StaticResource DimText}" TextWrapping="Wrap" Visibility="Collapsed" />
     <StackPanel Margin="0,16,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
-      <Button x:Name="KeepButton" Content="Keep running" IsCancel="True" IsDefault="True" />
-      <Button x:Name="StopButton" Margin="8,0,0,0" Click="OnStop" Content="Stop" Style="{StaticResource StopButton}" />
+      <Button x:Name="CloseButton" Content="Close" IsCancel="True" IsDefault="True" />
+      <Button x:Name="StopButton" Margin="8,0,0,0" Content="Stop" Style="{StaticResource StopButton}" Visibility="Collapsed" />
     </StackPanel>
   </StackPanel>
 </Window>

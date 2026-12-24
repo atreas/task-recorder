@@ -1,0 +1,99 @@
+<UserControl
+  x:Class="TaskRecorder.Views.AppList"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:c="clr-namespace:TaskRecorder.Controls"
+>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition />
+    </Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,6">
+      <c:ChoiceBar x:Name="Modes" Margin="10,0,-4,0" DockPanel.Dock="Right" />
+      <Grid Margin="2,0,0,0">
+        <TextBox x:Name="FilterBox" Padding="7,5,28,5" AutomationProperties.Name="Filter apps" />
+        <TextBlock
+          x:Name="FilterHint"
+          Margin="11,0,0,0"
+          VerticalAlignment="Center"
+          IsHitTestVisible="False"
+          Style="{StaticResource DimText}"
+          Text="Type to filter"
+        />
+        <Button
+          x:Name="ClearButton"
+          Margin="0,0,3,0"
+          Padding="7,2"
+          HorizontalAlignment="Right"
+          VerticalAlignment="Center"
+          AutomationProperties.Name="Clear filter"
+          BorderThickness="0"
+          Content="✕"
+          ToolTip="Clear (Esc)"
+          Visibility="Collapsed"
+        />
+      </Grid>
+    </DockPanel>
+    <TextBlock
+      x:Name="EmptyText"
+      Grid.Row="1"
+      Margin="0,60,0,0"
+      HorizontalAlignment="Center"
+      Style="{StaticResource DimText}"
+      Visibility="Collapsed"
+    />
+    <ListView
+      x:Name="List"
+      Grid.Row="1"
+      AutomationProperties.Name="Apps"
+      Background="Transparent"
+      BorderThickness="0"
+      IsTextSearchEnabled="False"
+      ItemContainerStyle="{StaticResource GroupRow}"
+      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+      SelectionMode="Single"
+      VirtualizingPanel.VirtualizationMode="Recycling"
+    >
+      <ListView.View>
+        <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
+          <GridViewColumn Width="300" CellTemplate="{StaticResource NameCell}">
+            <GridViewColumnHeader x:Name="NameHeader" HorizontalContentAlignment="Left" />
+          </GridViewColumn>
+          <GridViewColumn Width="72">
+            <GridViewColumnHeader x:Name="CpuHeader" Style="{StaticResource SortHeader}" />
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <c:NumberCell Metric="Cpu" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Width="86">
+            <GridViewColumnHeader x:Name="MemoryHeader" Style="{StaticResource SortHeader}" />
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <c:NumberCell Metric="Memory" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Width="86">
+            <GridViewColumnHeader x:Name="DiskHeader" Style="{StaticResource SortHeader}" />
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <c:NumberCell Metric="Disk" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Width="86">
+            <GridViewColumnHeader x:Name="NetworkHeader" Style="{StaticResource SortHeader}" />
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <c:NumberCell Metric="Network" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+        </GridView>
+      </ListView.View>
+    </ListView>
+  </Grid>
+</UserControl>

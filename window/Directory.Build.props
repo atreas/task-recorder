@@ -8,6 +8,8 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Names that are keywords in Visual Basic, such as "step". This is not a library. -->
+    <NoWarn>$(NoWarn);CA1716</NoWarn>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildThisFileDirectory)=/window/</PathMap>
     <NuGetAudit>true</NuGetAudit>

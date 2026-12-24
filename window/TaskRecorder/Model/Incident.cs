@@ -5,7 +5,7 @@ namespace TaskRecorder.Model;
 
 /// <summary>Something out of the ordinary that the recorder has noticed.</summary>
 [DataContract]
-public sealed class Incident
+public sealed record Incident
 {
     [DataMember(Name = "kind")]
     public string Kind { get; set; } = "";
@@ -13,6 +13,7 @@ public sealed class Incident
     [DataMember(Name = "start")]
     public long Start { get; set; }
 
+    /// <summary>When it was at its worst, or 0.</summary>
     [DataMember(Name = "peak")]
     public long Peak { get; set; }
 
@@ -29,8 +30,11 @@ public sealed class Incident
     [DataMember(Name = "text")]
     public string Text { get; set; } = "";
 
+    /// <summary>The moment to look at.</summary>
+    public long Moment => Peak != 0 ? Peak : Start;
+
     /// <summary>The metric it is about, or null if it is worse than that.</summary>
-    public Metric? Color =>
+    public Metric? About =>
         Kind switch
         {
             "cpu" => Metric.Cpu,

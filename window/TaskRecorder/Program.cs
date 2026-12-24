@@ -1,10 +1,9 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Windows;
+using TaskRecorder.Connection;
 
 namespace TaskRecorder;
 
@@ -18,32 +17,38 @@ public static class Program
     {
         bool demo = args.Contains("--demo");
         string title = demo ? "Task Recorder (demo)" : "Task Recorder";
-        using var once = new Mutex(initiallyOwned: true, @"Local\" + title, out bool first);
-        if (!first)
+        using var single = new SingleWindow(title);
+        if (!single.IsFirst)
         {
-            Native.BringToFront(title);
+            single.CallFirst();
             return 0;
         }
         string folder = demo
             ? NewDemoFolder()
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TaskRecorder");
         Directory.CreateDirectory(folder);
+        var errors = new ErrorLog(folder);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => errors.Write((Exception)e.ExceptionObject);
 
         var app = new Application();
-        app.DispatcherUnhandledException += (_, e) =>
-        {
-            WriteLog(folder, e.Exception);
-            e.Handled = true; // the next tick draws everything again
-        };
         app.Resources.MergedDictionaries.Add(
             new ResourceDictionary { Source = new Uri("/TaskRecorder;component/Theme/Styles.xaml", UriKind.Relative) }
         );
-        using var client = new RecorderClient(folder);
-        using var feed = new Feed(client, () => StartRecorder(folder, demo));
-        return app.Run(new MainWindow(client, feed) { Title = title });
+        using var recorder = new RecorderClient(folder);
+        using var feed = new Feed(recorder, () => StartRecorder(demo ? folder : null));
+        var window = new MainWindow(recorder, feed, Look.Load(folder)) { Title = title };
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            errors.Write(e.Exception);
+            window.Complain($"This window has a problem: {e.Exception.Message} There is more about it in {errors.File}.");
+            e.Handled = true; // the next tick draws everything again
+        };
+        single.Answer(window);
+        return app.Run(window);
     }
 
-    private static void StartRecorder(string folder, bool demo)
+    /// <param name="demoFolder">Where a demo keeps its data, or null for the real thing.</param>
+    private static void StartRecorder(string? demoFolder)
     {
         string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TaskRecorderBackground.exe");
         if (!File.Exists(path))
@@ -51,11 +56,7 @@ public static class Program
             throw new FileNotFoundException("TaskRecorderBackground.exe has to be in the same folder as this program.");
         }
         using var self = Process.GetCurrentProcess();
-        string arguments = "--background";
-        if (demo)
-        {
-            arguments += string.Format(CultureInfo.InvariantCulture, " --demo --until={0} \"--dir={1}\"", self.Id, folder);
-        }
+        string arguments = demoFolder == null ? "--background" : $"--demo=\"{demoFolder}\" --until={self.Id}";
         Process.Start(new ProcessStartInfo(path, arguments) { UseShellExecute = false })?.Dispose();
     }
 
@@ -75,20 +76,5 @@ public static class Program
             }
         }
         return Path.Combine(temp, DemoPrefix + Guid.NewGuid().ToString("N"));
-    }
-
-    private static void WriteLog(string folder, Exception e)
-    {
-        try
-        {
-            File.AppendAllText(
-                Path.Combine(folder, "window.log"),
-                string.Format(CultureInfo.InvariantCulture, "{0:u} {1}{2}", DateTime.Now, e, Environment.NewLine)
-            );
-        }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
-        {
-            // There is nowhere left to say it.
-        }
     }
 }

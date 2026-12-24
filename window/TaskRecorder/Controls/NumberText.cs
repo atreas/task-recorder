@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 using TaskRecorder.Theme;
 
@@ -30,6 +31,10 @@ public sealed class NumberText : FrameworkElement
             }
         }
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new PaintedPeer(this, () => text);
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => InvalidateVisual();
 
     protected override Size MeasureOverride(Size availableSize) => new(0, Math.Ceiling(TextSize * 1.33));
 

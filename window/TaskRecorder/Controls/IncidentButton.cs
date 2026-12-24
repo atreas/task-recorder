@@ -20,7 +20,7 @@ public sealed class IncidentButton : Button
         SetResourceReference(StyleProperty, typeof(Button));
 
         string time = Format.Stamp(incident.Start, seconds: false);
-        Brush color = incident.Color is Metric metric ? Palette.Of(metric) : Palette.Danger;
+        Brush color = incident.About is Metric metric ? Palette.Of(metric) : Palette.Danger;
         var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
         text.Inlines.Add(new Run(time + "  ") { FontWeight = FontWeights.SemiBold });
         text.Inlines.Add(new Run(incident.Description));

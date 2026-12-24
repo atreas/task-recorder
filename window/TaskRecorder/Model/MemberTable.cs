@@ -7,42 +7,38 @@ namespace TaskRecorder.Model;
 [DataContract]
 public sealed class MemberTable : GroupSeries<Member>
 {
+    /// <summary>The number of processes, also of those that are too small for a row.</summary>
     [DataMember(Name = "total")]
     public int Total { get; set; }
 
     [DataMember(Name = "procs")]
     private Member[]? processes;
 
-    /// <summary>Has to be called once after reading it.</summary>
-    public MemberTable Prepare()
+    [OnDeserialized]
+    private void Prepare(StreamingContext context)
     {
         Hold(processes ?? []);
         processes = null;
         MeasureCover(i => From + Step * i < Last);
-        return this;
     }
 
     /// <summary>Takes in a tick. False if the span has to be read again.</summary>
     public bool Merge(MemberTable tick)
     {
-        tick.Hold(tick.processes ?? []);
-        tick.processes = null;
-        if (tick.Last <= Last)
-        {
-            return true;
-        }
-        if (!Introduce(tick))
+        bool known = tick.Last == Last;
+        if ((!known && !ContinuesWith(tick)) || !Introduce(tick))
         {
             return false;
+        }
+        if (known)
+        {
+            return true;
         }
         foreach ((int step, float share) in MakeRoom(tick.Last, tick.Step, SlideGroups))
         {
             MixGroups(tick, step, share);
         }
-        foreach (Member member in All)
-        {
-            member.Live = tick.Find(member.Key)?.Live ?? false;
-        }
+        TakeState(tick);
         Last = tick.Last;
         return true;
     }
@@ -56,13 +52,19 @@ public sealed class MemberTable : GroupSeries<Member>
             Step = newest.Step,
             Steps = 1,
             Last = newest.Last,
-            Total = newest.Total,
         };
         average.Hold(GroupSeries<Member>.Average(ticks));
-        foreach (Member member in average.All)
-        {
-            member.Live = newest.Find(member.Key)?.Live ?? false;
-        }
+        average.TakeState(newest);
         return average;
+    }
+
+    /// <summary>A tick has every process that still runs, so what is missing in it has ended.</summary>
+    private void TakeState(MemberTable tick)
+    {
+        Total = tick.Total;
+        foreach (Member member in All)
+        {
+            member.Live = tick.Find(member.Key)?.Live ?? false;
+        }
     }
 }
