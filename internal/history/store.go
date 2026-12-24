@@ -3,6 +3,7 @@ package history
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"iter"
 	"os"
 	"path/filepath"
@@ -28,21 +29,22 @@ type Store struct {
 	maxAge   time.Duration
 	onError  func(error)
 
-	mu      sync.Mutex
-	live    map[string]*segment
-	closing sync.WaitGroup
+	mu   sync.Mutex
+	live map[string]*segment
+
+	tidying sync.Mutex // taken before mu
+	pending sync.WaitGroup
 }
 
 // segment is the file a source is being written to.
 type segment struct {
-	source string
-	file   *os.File
-	w      *writer
-	start  int64
-	path   string
-	index  map[*Tracked]int
-	last   int // the highest index so far
-	ticks  int
+	segmentID
+	file  *os.File
+	w     *writer
+	path  string
+	index map[*Tracked]int
+	last  int // the highest index so far
+	ticks int
 }
 
 // Open prepares dir and finishes what a crash or a hard stop left open.
@@ -54,18 +56,12 @@ func Open(dir string, onError func(error)) (*Store, error) {
 	if onError == nil {
 		onError = func(error) {}
 	}
-	s := &Store{dir: dir, live: map[string]*segment{}, maxBytes: MaxBytes, maxAge: MaxAge, onError: onError}
-	unfinished, _ := filepath.Glob(filepath.Join(dir, "*_"+liveSuffix))
-	for _, p := range unfinished {
-		if err := finish(p); err != nil {
-			onError(err)
-		}
-	}
 	temporary, _ := filepath.Glob(filepath.Join(dir, "*"+tempSuffix))
 	for _, p := range temporary {
 		os.Remove(p)
 	}
-	s.prune()
+	s := &Store{dir: dir, live: map[string]*segment{}, maxBytes: MaxBytes, maxAge: MaxAge, onError: onError}
+	s.tidy()
 	return s, nil
 }
 
@@ -121,28 +117,57 @@ func (s *Store) Append(source string, t *Tick, changed, gone []*Tracked, all ite
 }
 
 func (s *Store) begin(source string, start int64) (*segment, error) {
-	path := livePath(s.dir, source, start)
+	id := segmentID{source, start}
+	path := id.livePath(s.dir)
+	if f, _ := parseFile(path); f.source != source {
+		return nil, fmt.Errorf("a source cannot be called %q", source)
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	g := &segment{source: source, file: f, w: newWriter(f), start: start, path: path, index: map[*Tracked]int{}}
+	g := &segment{segmentID: id, file: f, w: newWriter(f), path: path, index: map[*Tracked]int{}}
 	s.live[source] = g
 	return g, nil
 }
 
-// rotate closes a segment and compresses it in the background; s.mu is held.
+// rotate closes a segment and finishes it in the background; s.mu is held.
 func (s *Store) rotate(g *segment) {
 	delete(s.live, g.source)
 	if err := errors.Join(g.w.flush(), g.file.Close()); err != nil {
 		s.onError(err)
 	}
-	s.closing.Go(func() {
-		if err := finish(g.path); err != nil {
+	s.pending.Go(s.tidy)
+}
+
+// tidy finishes all files that nothing is written to any more, also the ones
+// where that failed before, and deletes what is too old or too much.
+func (s *Store) tidy() {
+	s.tidying.Lock()
+	defer s.tidying.Unlock()
+	for _, path := range s.unfinished() {
+		if err := finish(path); err != nil {
 			s.onError(err)
 		}
-		s.prune()
-	})
+	}
+	s.prune()
+}
+
+func (s *Store) unfinished() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paths, _ := filepath.Glob(filepath.Join(s.dir, "*"+liveSuffix))
+	return slices.DeleteFunc(paths, s.isLive)
+}
+
+// isLive says whether a file is being written to; s.mu is held.
+func (s *Store) isLive(path string) bool {
+	for _, g := range s.live {
+		if g.path == path {
+			return true
+		}
+	}
+	return false
 }
 
 // flush makes everything written so far visible to readers.
@@ -163,7 +188,7 @@ func (s *Store) Close() {
 		s.rotate(g)
 	}
 	s.mu.Unlock()
-	s.closing.Wait()
+	s.pending.Wait()
 }
 
 // Usage returns how many bytes the history takes and when it starts, or 0 if
@@ -181,28 +206,18 @@ func (s *Store) Usage() (bytes, oldest int64) {
 // prune deletes what is too old, and the oldest while there is too much. Files
 // with every tick go before the one-minute copies.
 func (s *Store) prune() {
+	s.mu.Lock()
 	files := list(s.dir)
+	files = slices.DeleteFunc(files, func(f file) bool { return s.isLive(f.path) })
+	s.mu.Unlock()
 	var total int64
-	finished := map[string]bool{}
 	for _, f := range files {
 		total += f.size
-		if f.end != 0 && !f.minute {
-			finished[f.hour()] = true
-		}
-	}
-	for _, f := range files {
-		// A reader can briefly keep a finished live file from being removed.
-		if f.end == 0 && finished[f.hour()] {
-			os.Remove(f.path)
-		}
 	}
 	oldest := time.Now().Add(-s.maxAge).UnixMilli()
 	for _, minute := range []bool{false, true} {
 		for _, f := range files {
-			if f.end == 0 || f.minute != minute || f.end >= oldest && total <= s.maxBytes {
-				continue
-			}
-			if os.Remove(f.path) == nil {
+			if f.minute == minute && (f.latest() < oldest || total > s.maxBytes) && os.Remove(f.path) == nil {
 				total -= f.size
 			}
 		}

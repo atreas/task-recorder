@@ -3,6 +3,7 @@
 package recorder
 
 import (
+	"slices"
 	"time"
 )
 
@@ -41,7 +42,6 @@ const mostEvents = 400
 type eventLog struct {
 	list      []*Event
 	detectors map[Kind]*detector
-	changed   bool
 }
 
 func newEventLog() eventLog {
@@ -59,20 +59,20 @@ func newEventLog() eventLog {
 	return eventLog{detectors: d}
 }
 
-// forget drops old events and ends the ones that lasted when the recorder
-// stopped.
-func (l *eventLog) forget(before time.Time) {
-	kept := l.list[:0]
+// finish ends the events that lasted when the recorder stopped. The list comes
+// from a file, which can hold anything.
+func (l *eventLog) finish() {
+	l.list = slices.DeleteFunc(l.list, func(e *Event) bool { return e == nil })
 	for _, e := range l.list {
-		if e == nil || e.Start <= before.UnixMilli() {
-			continue
-		}
 		if e.End == 0 {
-			e.End = e.Peak
+			e.End = max(1, e.Peak)
 		}
-		kept = append(kept, e)
 	}
-	l.list = kept
+}
+
+// forget drops the events that ended before a time.
+func (l *eventLog) forget(before time.Time) {
+	l.list = slices.DeleteFunc(l.list, func(e *Event) bool { return e.End != 0 && e.End < before.UnixMilli() })
 }
 
 func (l *eventLog) add(e *Event) {
@@ -80,7 +80,6 @@ func (l *eventLog) add(e *Event) {
 	if n := len(l.list); n > mostEvents {
 		l.list = l.list[n-mostEvents:]
 	}
-	l.changed = true
 }
 
 // happened adds an event without a duration.
@@ -114,7 +113,6 @@ func (l *eventLog) grew(now int64, who, name string, gb float64) {
 	if gb > e.Value {
 		e.Value, e.Peak = gb, now
 	}
-	l.changed = true
 }
 
 // detector turns a value that is measured again and again into events. It
@@ -126,22 +124,16 @@ type detector struct {
 	on, off float64
 	need    int64 // ms above on, or below off, before it counts
 
-	at     int64 // the last time it was fed
 	since  int64 // when the value went above on
 	spent  int64 // ms beyond the limit so far
 	active *Event
 }
 
-// feed takes in a value. now is Unix time in ms.
-func (l *eventLog) feed(kind Kind, now int64, value float64, who culprit) {
-	const longestGap = 3000 // a pause in the recording is not a long spell
+// feed takes in a value that was measured over length ms up to now, which is
+// Unix time in ms.
+func (l *eventLog) feed(kind Kind, now, length int64, value float64, who culprit) {
 	d := l.detectors[kind]
-	if d.at == 0 {
-		d.at = now
-	}
-	passed := min(now-d.at, longestGap)
-	d.at = now
-	if d.active == nil && !l.starts(d, now, passed, value) {
+	if d.active == nil && !l.starts(d, now, length, value) {
 		return
 	}
 	if e := d.active; value > e.Value {
@@ -152,23 +144,23 @@ func (l *eventLog) feed(kind Kind, now int64, value float64, who culprit) {
 		d.spent = 0
 		return
 	}
-	if d.spent += passed; d.spent >= d.need {
+	if d.spent += length; d.spent >= d.need {
 		l.end(kind, now)
 	}
 }
 
 // starts says whether an event has begun. One that ended just before is
 // carried on.
-func (l *eventLog) starts(d *detector, now, passed int64, value float64) bool {
+func (l *eventLog) starts(d *detector, now, length int64, value float64) bool {
 	const together = 120_000
 	if value < d.on {
 		d.spent = 0
 		return false
 	}
 	if d.spent == 0 {
-		d.since = now
+		d.since = now - length
 	}
-	if d.spent += passed; d.spent < d.need {
+	if d.spent += length; d.spent < d.need {
 		return false
 	}
 	d.spent = 0
@@ -190,7 +182,6 @@ func (l *eventLog) starts(d *detector, now, passed int64, value float64) bool {
 func (l *eventLog) end(kind Kind, now int64) {
 	if d := l.detectors[kind]; d.active != nil {
 		d.active.End, d.active, d.spent = now, nil, 0
-		l.changed = true
 	}
 }
 

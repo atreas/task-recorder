@@ -8,33 +8,44 @@ import (
 	"github.com/atreas/task-recorder/internal/history"
 )
 
-// balance makes the table add up. The whole PC is measured by Windows, the
-// WSL virtual machine by Linux, and both list their processes; the three
-// never agree exactly. What the processes do not explain gets rows of its own,
-// and where they claim more than was used, they are scaled down.
+// balance makes the table add up. Windows measures the whole PC, Linux the
+// virtual machine of WSL, and both list their processes. The three never agree
+// exactly: they use different clocks, and count different things. Here is how
+// they are brought together:
+//
+//   - Windows is right about the whole PC. Nothing in the table is ever more.
+//   - Each side has an account. What its processes do not explain becomes a row
+//     of its own, and if they claim more than the side used, all of them are
+//     scaled down.
 type balance struct {
-	a      *history.Aggregate
-	length []float64 // ms of data from Windows, by step
-	rows   []*row
-	vm     *figures // the virtual machine as Windows sees it, if it ran
+	a        *history.Aggregate
+	length   []float64 // ms of data from Windows, by step
+	vm       figures   // the virtual machine as Windows sees it
+	wsl, win account
+	cached   values // memory that the virtual machine holds without using it
+	traced   bool   // whether network traffic is known for any Windows app
 
-	claimed  map[string]*figures // the sum of all rows, by side
-	wsl, win figures             // what each side really used
-	cached   values              // memory that the virtual machine holds without using it
-
-	// The rows for what is left over.
+	// The rows for what no process explains.
 	restWSL, restWin, cache, blind *row
+}
+
+// account is what one side used.
+type account struct {
+	used    figures // measured
+	claimed figures // by all rows together
+	rows    []*row
 }
 
 func newBalance(a *history.Aggregate, m mode) *balance {
 	n := a.N
-	b := &balance{a: a, length: a.Length[history.Windows], wsl: newFigures(n), win: newFigures(n), cached: make(values, n)}
+	b := &balance{
+		a: a, length: a.Length[history.Windows], vm: newFigures(n), cached: make(values, n),
+		wsl: account{used: newFigures(n), claimed: newFigures(n)},
+		win: account{used: newFigures(n), claimed: newFigures(n)},
+	}
 	if b.length == nil {
 		b.length = make([]float64, n)
 	}
-	inWSL, inWindows := newFigures(n), newFigures(n)
-	b.claimed = map[string]*figures{sideWSL: &inWSL, sideWindows: &inWindows}
-
 	extra := func(key, name, side, about, note string) *row {
 		return &row{Key: "x|" + key, identity: &identity{Name: name, About: about, Side: side, Note: note}, Values: newFigures(n)}
 	}
@@ -55,26 +66,23 @@ func newBalance(a *history.Aggregate, m mode) *balance {
 	return b
 }
 
-// add takes in the row of a group. One that is too small to show still counts.
+// add takes in the row of a group.
 func (b *balance) add(x *row) {
-	claimed := b.claimed[x.Side]
-	for m := range history.NumScored {
-		for i, v := range x.Values[m] {
-			claimed[m][i] += v
-		}
+	if x.Side == sideWSL {
+		b.wsl.add(x)
+		return
 	}
-	if x.Values.noticeable() {
-		b.rows = append(b.rows, x)
-	}
+	b.win.add(x)
+	b.traced = b.traced || x.Values[history.Net] != nil
 }
 
-// traced says whether network traffic is known for any Windows app.
-func (b *balance) traced() bool {
-	return slices.ContainsFunc(b.rows, func(x *row) bool { return !x.inWSL() && x != b.restWin && x.Values[history.Net] != nil })
+func (c *account) add(x *row) {
+	c.rows = append(c.rows, x)
+	c.claimed.add(&x.Values)
 }
 
-// settle works out what each side used, and adds the rows for the rest.
-func (b *balance) settle() {
+// settle closes the accounts and returns all rows that are worth showing.
+func (b *balance) settle() []*row {
 	for i, ms := range b.length {
 		if ms == 0 {
 			continue
@@ -83,15 +91,13 @@ func (b *balance) settle() {
 			b.settleStep(m, i)
 		}
 	}
-	if !b.traced() {
+	if !b.traced {
 		b.restWin.Note += " All Windows network traffic is here too, because Windows only reveals it per program to an administrator."
 	}
-	for _, x := range []*row{b.restWSL, b.cache, b.blind, b.restWin} {
-		if x.Values.noticeable() {
-			b.rows = append(b.rows, x)
-		}
-	}
-	slices.SortFunc(b.rows, byKey)
+	rows := slices.Concat(b.wsl.rows, b.win.rows, []*row{b.restWSL, b.cache, b.blind, b.restWin})
+	rows = slices.DeleteFunc(rows, func(x *row) bool { return !x.Values.noticeable() })
+	slices.SortFunc(rows, byKey)
+	return rows
 }
 
 // The totals of the virtual machine that match the metrics.
@@ -100,54 +106,43 @@ var vmTotals = [history.NumScored]int{history.VMCPU, history.VMMem, history.VMDi
 func (b *balance) settleStep(m history.Metric, i int) {
 	a := b.a
 	total := convert(m, a.Win[m][i], b.length[i], a.Threads)
-	host := b.vm.at(m, i)
-	guest := convert(m, a.VM[vmTotals[m]][i], a.VMLength[i], a.Threads)
-	reporting := a.VMLength[i] > 0
-	inWSL, inWindows := b.claimed[sideWSL][m][i], b.claimed[sideWindows][m][i]
+	host := min(total, b.vm[m][i])
+	guest := min(total, convert(m, a.VM[vmTotals[m]][i], a.VMLength[i], a.Threads))
+	reporting, rest := a.VMLength[i] > 0, b.restWSL
+	if !reporting {
+		rest = b.blind
+	}
 
 	used := host // by WSL
 	switch {
-	case m == history.CPU:
-		used = max(host, min(guest, total))
-	case reporting:
+	case !reporting, m == history.CPU && host > 0: // the clock of the total is the better one
+	case m == history.Mem && host > 0:
+		used = min(host, guest)
+		b.cached[i] = host - used
+		b.cache.Values[m][i] = host - used
+	default: // Windows does not see it, or not whose it is
 		used = guest
 	}
-	if m == history.Mem && reporting {
-		b.cached[i] = max(0, host-guest)
-		b.cache.Values.set(m, i, b.cached[i])
-	}
-	if m == history.CPU && inWSL > used { // the two clocks differ a little
-		b.shrink(sideWSL, m, i, used/inWSL)
-		inWSL = used
-	}
-	rest := max(0, used-inWSL)
-	if reporting {
-		b.restWSL.Values.set(m, i, rest)
-	} else {
-		b.blind.Values.set(m, i, rest)
-	}
-	used = max(used, min(inWSL, total))
-	if m == history.Disk && inWSL > used { // Linux counts a write when it is made, not when it reaches the disk
-		b.shrink(sideWSL, m, i, used/inWSL)
-	}
-	b.wsl.set(m, i, used)
-
-	left := total - used // for Windows itself
+	left := total - used
 	if m == history.Mem {
 		left -= b.cached[i]
 	}
-	left = max(0, left)
-	b.win.set(m, i, left)
-	b.restWin.Values.set(m, i, max(0, left-inWindows))
-	if m == history.Disk && inWindows > left { // Windows counts what came from its cache as a read
-		b.shrink(sideWindows, m, i, left/inWindows)
-	}
+	b.wsl.settle(m, i, used, rest)
+	b.win.settle(m, i, left, b.restWin)
 }
 
-func (b *balance) shrink(side string, m history.Metric, step int, by float64) {
-	for _, x := range b.rows {
-		if x.Side == side {
-			x.Values.scale(m, step, by)
+// settle sets what the side used in a step. rest gets what the rows do not
+// explain.
+func (c *account) settle(m history.Metric, step int, used float64, rest *row) {
+	c.used[m][step] = used
+	claimed := c.claimed[m][step]
+	if claimed <= used {
+		rest.Values[m][step] = used - claimed
+		return
+	}
+	for _, x := range c.rows {
+		if v := x.Values[m]; v != nil {
+			v[step] *= used / claimed
 		}
 	}
 }

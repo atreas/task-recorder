@@ -44,7 +44,8 @@ func (p *Proc) Ancestors(yield func(*Proc) bool) {
 
 // IsClaude says whether p is Claude Code itself.
 func (p *Proc) IsClaude() bool {
-	return strings.EqualFold(strings.TrimSuffix(strings.ToLower(p.Name), ".exe"), "claude")
+	name := strings.ToLower(p.Name)
+	return name == "claude" || name == "claude.exe"
 }
 
 // inheritedSession is the session of p or of the nearest ancestor that has one.
@@ -85,9 +86,11 @@ const (
 	KindSession   = "s"
 	KindContainer = "c"
 	KindProject   = "p"
-	KindApp       = "a" // one of the apps below
-	KindProgram   = "n" // any other, by its name
+	KindProgram   = "n" // by its name
+)
 
+// The apps that are recognized by more than the name of one program.
+const (
 	OwnerVM        = "vm" // the WSL virtual machine as Windows sees it
 	OwnerRecorder  = "a:recorder"
 	OwnerWindows   = "a:windows"

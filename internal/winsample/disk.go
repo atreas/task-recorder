@@ -25,16 +25,16 @@ type Disk struct {
 
 type disk struct {
 	Disk
-	handle  syscall.Handle
-	number  uint32
-	last    diskPerformance
-	present bool
+	handle syscall.Handle
+	number uint32
+	last   diskPerformance
+	gone   bool
+	inFile bool // a virtual disk, whose traffic shows up again on the disk that its file is on
 }
 
 type disks struct {
-	all       []*disk
-	lastMoved uint64
-	busy      float64 // of the busiest one, from 0 to 1
+	all   []*disk
+	ticks int
 }
 
 // Control codes and values of DeviceIoControl.
@@ -75,34 +75,46 @@ func openDevice(path string) (syscall.Handle, error) {
 	return syscall.CreateFile(winapi.UTF16(path), 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, 0, 0)
 }
 
-func openDisks() (d disks) {
+// refresh finds disks that were plugged in, drops those that were taken out,
+// and looks up the drive letters.
+func (d *disks) refresh() {
 	const most = 32
+	open := map[uint32]*disk{}
+	for _, x := range d.all {
+		if x.gone {
+			winapi.CloseHandle(x.handle)
+		} else {
+			open[x.number] = x
+		}
+	}
+	d.all = nil
 	letters := driveLetters()
 	for i := range uint32(most) {
-		h, err := openDevice(`\\.\PhysicalDrive` + strconv.Itoa(int(i)))
-		if err != nil {
-			continue
+		x := open[i]
+		if x == nil {
+			h, err := openDevice(`\\.\PhysicalDrive` + strconv.Itoa(int(i)))
+			if err != nil {
+				continue
+			}
+			x = &disk{handle: h, number: i}
+			x.describe()
 		}
-		x := &disk{handle: h, number: i}
 		x.Name = strings.Join(letters[i], " ")
-		x.describe()
 		d.all = append(d.all, x)
 	}
-	return d
 }
 
 // driveLetters maps the number of each disk to the drives on it.
 func driveLetters() map[uint32][]string {
 	letters := map[uint32][]string{}
-	for d := 'A'; d <= 'Z'; d++ {
-		name := string(d) + ":"
-		h, err := openDevice(`\\.\` + name)
+	for drive := range driveNames {
+		h, err := openDevice(`\\.\` + drive)
 		if err != nil {
 			continue
 		}
 		var id struct{ kind, number, partition uint32 }
 		if control(h, ioctlDeviceNumber, nil, &id) && id.kind == deviceIsDisk {
-			letters[id.number] = append(letters[id.number], name)
+			letters[id.number] = append(letters[id.number], drive)
 		}
 		winapi.CloseHandle(h)
 	}
@@ -110,11 +122,12 @@ func driveLetters() map[uint32][]string {
 }
 
 func (d *disk) describe() {
-	const productIDOffset, seekPenalty = 16, 8
+	const productIDOffset, busOffset, busVirtualFile, seekPenalty = 16, 28, 15, 8
 	var query [12]byte
 	var out [1024]byte
 	query[0] = propertyDevice
 	if control(d.handle, ioctlQueryProperty, query[:], &out) {
+		d.inFile = binary.LittleEndian.Uint32(out[busOffset:]) == busVirtualFile
 		if at := binary.LittleEndian.Uint32(out[productIDOffset:]); at > 0 && int(at) < len(out) {
 			model, _, _ := strings.Cut(string(out[at:]), "\x00")
 			d.Model = strings.TrimSpace(model)
@@ -126,46 +139,49 @@ func (d *disk) describe() {
 	}
 }
 
-// sample returns the bytes that all disks moved since the last call, and the
-// share of time the busiest one worked.
-func (d *disks) sample() (moved uint64, busy float64) {
-	total := uint64(0)
+// sample returns the bytes that all disks moved since the last call, which was
+// length ms ago, and the share of time the busiest one worked.
+func (d *disks) sample(length int64) (moved uint64, busy float64) {
+	const refreshEvery = 30 // samples
+	if d.ticks%refreshEvery == 0 {
+		d.refresh()
+	}
+	d.ticks++
 	for _, x := range d.all {
 		var now diskPerformance
-		if x.present = control(x.handle, ioctlDiskPerformance, nil, &now); !x.present {
+		if x.gone = !control(x.handle, ioctlDiskPerformance, nil, &now); x.gone {
 			continue
 		}
-		total += now.read + now.written
-		busy = max(busy, x.update(&now))
+		if bytes, share := x.update(&now, length); !x.inFile {
+			moved += bytes
+			busy = max(busy, share)
+		}
 	}
-	if d.lastMoved != 0 {
-		moved = total - min(total, d.lastMoved)
-	}
-	d.lastMoved, d.busy = total, busy
 	return moved, busy
 }
 
-func (d *disk) update(now *diskPerformance) (busy float64) {
+// update returns the bytes that the disk moved and the share of time it
+// worked. Its clock goes on while the PC sleeps, unlike the one of length.
+func (d *disk) update(now *diskPerformance, length int64) (moved uint64, busy float64) {
+	const perMs, perSecond = 1e4, 1e7 // in 100 ns
 	last := d.last
 	d.last = *now
 	if last.at == 0 || now.at <= last.at || now.idle < last.idle {
-		return 0
+		return 0, 0
 	}
-	span := float64(now.at - last.at)
-	kbPerSecond := func(now, last uint64) int64 {
-		return int64(float64(now-min(now, last)) / 1024 / (span / 1e7))
-	}
+	span := min(float64(now.at-last.at), float64(length)*perMs)
+	read, written := now.read-min(now.read, last.read), now.written-min(now.written, last.written)
 	busy = max(0, 1-float64(now.idle-last.idle)/span)
 	d.Busy = int(math.Round(busy * 10_000))
-	d.Read, d.Write = kbPerSecond(now.read, last.read), kbPerSecond(now.written, last.written)
-	return busy
+	d.Read, d.Write = int64(float64(read)/1024*perSecond/span), int64(float64(written)/1024*perSecond/span)
+	return read + written, busy
 }
 
-// present returns the disks that have a drive letter.
-func (d *disks) present() []Disk {
+// list returns the disks that have a drive letter.
+func (d *disks) list() []Disk {
 	list := []Disk{}
 	for _, x := range d.all {
-		if x.present && x.Name != "" {
+		if !x.gone && x.Name != "" {
 			list = append(list, x.Disk)
 		}
 	}

@@ -24,69 +24,15 @@ func TestSplitStat(t *testing.T) {
 	if !ok || string(comm) != "a) b (c" {
 		t.Fatalf("name %q, ok %v", comm, ok)
 	}
-	for i, want := range map[int]uint64{statParent: 7, statChildFaults: 200, statUser: 11, statSystem: 12, statChildUser: 13, statChildSystem: 14, statStart: 9876, statResident: 321} {
+	for i, want := range map[int]uint64{statParent: 7, statChildFaults: 200, statUser: 11, statSystem: 12, statChildUser: 13, statChildSystem: 14, statStart: 9876} {
 		if got := number(f[i]); got != want {
 			t.Errorf("field %d is %d, want %d", i, got, want)
 		}
 	}
-	for _, broken := range []string{"", "42", "42 (a", "42 (a)", "42 (a) S 7", ") ("} {
+	for _, broken := range []string{"", "42", "42 (a", "42 (a)", "42 (a) S 7", "42 (a)  7 1 1 0 -1 4194560 100 200 0 0 11 12 13 14 20 0 1 0 9876 1000", ") ("} {
 		if _, _, ok := splitStat([]byte(broken)); ok {
 			t.Errorf("accepted %q", broken)
 		}
-	}
-}
-
-// The CPU time of a child must be counted once: while it runs, not again when
-// its parent reaps it.
-func TestLedger(t *testing.T) {
-	settle := func(l *ledger, times int) (sum uint64) {
-		for range times {
-			sum += l.settle()
-		}
-		return sum
-	}
-	t.Run("a child that was seen", func(t *testing.T) {
-		var l ledger
-		l.owed = 100 // it is gone, and its 100 ticks have been reported
-		l.reaped = 130
-		if got := settle(&l, 3); got != 30 {
-			t.Errorf("the parent got %d ticks, want the 30 that nobody saw", got)
-		}
-	})
-	t.Run("the time arrives before the child is missed", func(t *testing.T) {
-		var l ledger
-		l.reaped = 100
-		got := l.settle()
-		l.owed = 100
-		if got += settle(&l, 3); got != 0 {
-			t.Errorf("%d ticks were counted twice", got)
-		}
-	})
-	t.Run("a child too short to be seen", func(t *testing.T) {
-		l := ledger{reaped: 5}
-		if got := settle(&l, 3); got != 5 {
-			t.Errorf("the parent got %d ticks, want 5", got)
-		}
-	})
-	t.Run("a chain of processes that ends at once", func(t *testing.T) {
-		child := ledger{owed: 40} // for its own child, which it will never reap
-		if got := child.passOn(60); got != 100 {
-			t.Errorf("passes on %d ticks, want 100", got)
-		}
-	})
-}
-
-func TestDiskLedgerForgetsOldClaims(t *testing.T) {
-	p := &proc{diskOwed: 1000}
-	p.settleDisk(1)
-	if p.diskOwed != 1000 {
-		t.Error("the claim was dropped at once")
-	}
-	p.settleDisk(2*recheckEvery + 1)
-	p.diskNew = 700
-	p.settleDisk(2*recheckEvery + 2)
-	if p.pending.Disk != 700 {
-		t.Errorf("%d bytes counted, want 700", p.pending.Disk)
 	}
 }
 
@@ -96,6 +42,28 @@ func TestVariable(t *testing.T) {
 		if got := variable(env, name); got != want {
 			t.Errorf("%s is %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestLocalFolders(t *testing.T) {
+	mounts := []byte(`21 1 8:32 / / rw,relatime shared:1 - ext4 /dev/sdc rw
+60 21 0:37 / /mnt/c rw,noatime - 9p C:\ rw,aname=drvfs
+61 21 0:38 / /home/me/My\040Drive rw - fuse.rclone x rw
+62 21 0:39 / /data rw - nfs4 nas:/data rw
+63 62 8:48 / /data/fast rw - xfs /dev/sdd rw
+64 21 0:40 / /over rw - 9p x rw
+65 64 8:64 / /over rw - ext4 /dev/sde rw
+`)
+	for folder, want := range map[string]bool{
+		"/": true, "/home/me": true, "/home/me/My Drive/x": false, "/home/me/My Drivers": true, "/mnt/c/Users": false, "/mnt/cd": true,
+		"/data": false, "/data/fast/x": true, "/database": true, "/over/x": true,
+	} {
+		if got := isLocalFolder(mounts, folder); got != want {
+			t.Errorf("%s: %v", folder, got)
+		}
+	}
+	if isLocalFolder(nil, "/") {
+		t.Error("without a list of mounts nothing is known to be local")
 	}
 }
 
@@ -190,7 +158,7 @@ func startOf(t *testing.T, pid int) uint64 {
 func TestStopChecksThatItIsTheSameProcess(t *testing.T) {
 	c, ended := victim(t, "tr-test-stop")
 	start := startOf(t, c.Process.Pid)
-	if got := stop(c.Process.Pid, start+1); got != "had ended already" {
+	if got := stop(c.Process.Pid, start+1); got != hadEnded {
 		t.Errorf("with another start time: %q", got)
 	}
 	select {
@@ -202,6 +170,9 @@ func TestStopChecksThatItIsTheSameProcess(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	<-ended
+	if got := stop(c.Process.Pid, start); got != hadEnded {
+		t.Errorf("after it has ended: %q", got)
+	}
 	for _, pid := range []int{-1, 0, 1, os.Getpid()} {
 		if got := stop(pid, 1); got != "refused" {
 			t.Errorf("PID %d: %q", pid, got)
@@ -245,8 +216,9 @@ func TestSampleFindsThisProcess(t *testing.T) {
 	s := newSampler(bufio.NewWriter(&b))
 	defer s.sockets.close()
 	s.sample()
-	s.vm()
+	s.sockets.sample(s)
 	s.report()
+	s.vm()
 	if err := s.out.Flush(); err != nil {
 		t.Fatal(err)
 	}

@@ -3,8 +3,12 @@
 package recorder
 
 import (
+	"fmt"
 	"io"
 	"log"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/atreas/task-recorder/internal/agentproto"
@@ -12,9 +16,10 @@ import (
 	"github.com/atreas/task-recorder/internal/process"
 )
 
-// Commands takes what is sent to an agent. It must not block.
+// Commands takes what is sent to an agent. Send must not block; it returns
+// false if the command could not be taken.
 type Commands interface {
-	Send(command string)
+	Send(command string) bool
 	io.Closer
 }
 
@@ -23,24 +28,28 @@ type Distro struct {
 	r        *Recorder
 	name     string
 	commands Commands
+	waiting  []any // messages whose frame is not complete yet; see Receive
+
+	// The rest is guarded by r.mu.
 
 	procs       map[uint32]*process.Proc
 	fresh, gone []*process.Proc // since the last frame
 	frames      uint32
-	last        int64 // end of the last frame, by the clock of Windows
+	last        int64 // end of the last frame, by the clock of Windows, or 0
+	at          int64 // and by the clock of the VM
 	length      int64 // of the last frame, in ms
 	clock       clockGap
 	counters    *agentproto.VM // as last reported
-	totals      []uint64       // what they grew by, in the order of history.VMCPU
+	totals      []uint64       // what they grew by, in the order of history.VMCPU; nil until that is known
 	heard       time.Time      // when the last frame came
-	busy        time.Time      // when something besides WSL itself last ran
+	inUse       time.Time      // when something besides the agent last kept the distro running
 }
 
 // Attach begins to record a distro. Its messages go to Receive.
 func (r *Recorder) Attach(name string, c Commands, now time.Time) *Distro {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := &Distro{r: r, name: name, commands: c, procs: map[uint32]*process.Proc{}, frames: 1, heard: now, busy: now}
+	d := &Distro{r: r, name: name, commands: c, procs: map[uint32]*process.Proc{}, frames: 1, length: calm.Milliseconds(), heard: now, inUse: now}
 	r.distros[name] = d
 	c.Send(guardCommand(r.settings))
 	d.setPace(r.pause())
@@ -52,57 +61,64 @@ func (d *Distro) Detach(now time.Time) {
 	r := d.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	d.takeIn(now) // the last words may say why
 	delete(r.distros, d.name)
-	if d.last == 0 {
-		return
+	if d.last != 0 {
+		all := slices.Collect(maps.Values(d.procs))
+		r.write(d.name, &history.Tick{End: d.last + 1, Length: 1}, nil, all)
 	}
-	all := make([]*process.Proc, 0, len(d.procs))
-	for _, p := range d.procs {
-		all = append(all, p)
-	}
-	end := max(d.last+1, min(now.UnixMilli(), d.last+calm.Milliseconds()))
-	r.append(d.name, &history.Tick{End: end, Length: 1}, nil, all, func(func(*history.Tracked) bool) {})
 }
 
 func (d *Distro) setPace(every time.Duration) {
 	d.commands.Send(agentproto.Every(every.Milliseconds()))
 }
 
-// Receive takes in a message of the agent. It returns false when nothing has
-// run in the distro for a while: then the agent should go, or it would keep
-// WSL from shutting the distro down.
-func (d *Distro) Receive(message any, now time.Time) bool {
-	const idle = 2 * time.Minute
+// Receive takes in a message of the agent. Nothing counts before its frame is
+// complete, so nobody ever sees half of one. It returns false when the agent
+// should go; see idle.
+func (d *Distro) Receive(message any, now time.Time) (stay bool) {
+	frame, complete := message.(agentproto.Frame)
+	if !complete {
+		d.waiting = append(d.waiting, message)
+		return true
+	}
 	r := d.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	switch m := message.(type) {
-	case *agentproto.Usage:
-		d.usage(m)
-	case *agentproto.Process:
-		d.process(m)
-	case agentproto.Gone:
-		if p := d.procs[uint32(m.PID)]; p != nil {
-			d.gone = append(d.gone, p)
-			delete(d.procs, p.PID)
+	d.takeIn(now)
+	d.frame(frame, now)
+	return !d.idle(now)
+}
+
+func (d *Distro) takeIn(now time.Time) {
+	r := d.r
+	for _, message := range d.waiting {
+		switch m := message.(type) {
+		case *agentproto.Usage:
+			d.usage(m)
+		case *agentproto.Process:
+			d.process(m)
+		case agentproto.Gone:
+			if p := d.procs[uint32(m.PID)]; p != nil {
+				d.gone = append(d.gone, p)
+				delete(d.procs, p.PID)
+			}
+		case *agentproto.VM:
+			d.vm(m)
+		case agentproto.OOM:
+			if r.reporter() == d { // every distro sees it
+				r.ranOut(m, now)
+			}
+		case agentproto.Title:
+			r.names.session(m.Session, now).Name = m.Text
+		case agentproto.Guarded:
+			r.guardActed(m, now)
+		case agentproto.Stopped:
+			log.Printf("%s: stop PID %d: %s", d.name, m.PID, m.Result)
 		}
-	case *agentproto.VM:
-		d.vm(m)
-	case agentproto.OOM:
-		if r.reporter() == d { // every distro sees it
-			r.ranOut(m, now)
-		}
-	case agentproto.Title:
-		r.names.setSession(m.Session, m.Text, "", now)
-	case agentproto.Guarded:
-		r.guardActed(m, now)
-	case agentproto.Stopped:
-		log.Printf("%s: stop PID %d: %s", d.name, m.PID, m.Result)
-	case agentproto.Frame:
-		d.frame(m, now)
-		return now.Sub(d.busy) <= idle
 	}
-	return true
+	clear(d.waiting)
+	d.waiting = d.waiting[:0]
 }
 
 func (d *Distro) usage(m *agentproto.Usage) {
@@ -126,15 +142,18 @@ func (r *Recorder) adjustCPU(us uint64) uint64 {
 func (d *Distro) process(m *agentproto.Process) {
 	pid := uint32(m.PID)
 	p := d.procs[pid]
-	if p == nil || p.StartKey != m.Start {
+	known := p != nil && p.StartKey == m.Start
+	if !known {
 		if p != nil {
 			d.gone = append(d.gone, p)
 		}
 		p = &process.Proc{Source: d.name, StartKey: m.Start}
-		p.PID, p.Start = pid, m.Born+d.clock.gap
+		p.PID = pid
 		d.procs[pid] = p
 	}
+	before := p.Def
 	p.PPID, p.Name, p.Cwd, p.Exe, p.Cmd = uint32(m.PPID), m.Name, m.Cwd, m.Exe, m.Cmd
+	p.Redefine = p.Redefine || known && p.Def != before
 	p.GitRoot, p.Container = m.GitRoot, m.Container
 	if m.Session != "" {
 		p.Session = m.Session
@@ -161,22 +180,19 @@ func (d *Distro) vm(m *agentproto.VM) {
 	d.counters = m
 }
 
-// clockGap follows the clock of the virtual machine, which drifts away from
-// that of Windows. A late delivery only ever makes the gap look larger, so it
-// follows the smallest one seen and lets that grow slowly.
+// clockGap is what separates the clock of the virtual machine from that of
+// Windows. The two drift apart. A late message can only make the gap look
+// larger, so the smallest of the last ones is the best guess.
 type clockGap struct {
-	known bool
-	gap   int64 // ms to add to the clock of the VM
+	last  [30]int64 // ms
+	count int
 }
 
+// correct returns their time by our clock, given the time a message arrived.
 func (c *clockGap) correct(theirs, ours int64) int64 {
-	const resumed, creep = 600_000, 2 // ms; the first after the PC has slept
-	if gap := ours - theirs; !c.known || gap < c.gap || gap > c.gap+resumed {
-		c.gap, c.known = gap, true
-	} else {
-		c.gap += min(gap-c.gap, creep)
-	}
-	return theirs + c.gap
+	c.last[c.count%len(c.last)] = ours - theirs
+	c.count++
+	return theirs + slices.Min(c.last[:min(c.count, len(c.last))])
 }
 
 // frame closes a tick: the processes are sorted and what they did is written.
@@ -184,77 +200,85 @@ func (d *Distro) frame(m agentproto.Frame, now time.Time) {
 	r := d.r
 	end := d.clock.correct(m.Time, now.UnixMilli())
 	first := d.last == 0
-	d.length = calm.Milliseconds()
 	if !first {
-		d.length = max(1, end-d.last)
+		d.length = max(1, m.Time-d.at)
 	}
-	d.heard = now
-	if m.Others > 0 {
-		d.busy = now
-	}
-	d.sort(now)
-
-	tick := &history.Tick{End: end, Length: d.length}
-	if d.totals != nil && r.reporter() == d {
-		tick.Totals = d.totals
-		r.watchVM(d, now)
-	}
-	var changed []*process.Proc
-	for _, p := range d.procs {
-		if p.Seen != d.frames {
-			p.Now = process.Usage{}
-		}
-		if p.Changed() {
-			changed = append(changed, p)
-		}
-	}
-	if !first { // the first one only sets the baseline
-		r.append(d.name, tick, changed, d.gone, d.all)
-	}
-	d.gone, d.last = nil, end
-	d.frames++
-}
-
-// sort links the new processes to their parents and finds out whom they
-// belong to.
-func (d *Distro) sort(now time.Time) {
-	r := d.r
+	d.last, d.at, d.heard = end, m.Time, now
 	for _, p := range d.fresh {
+		if p.Start == 0 {
+			p.Start = end - m.Time + int64(p.StartKey)*agentproto.ClockTick.Milliseconds()
+		}
 		if parent := d.procs[p.PPID]; parent != nil && parent != p {
 			p.Parent = parent
 		} else if p.PPID == 0 {
 			p.Parent = nil
 		}
 	}
-	news := false
-	for _, p := range d.fresh {
-		if p.IsClaude() && p.Session != "" {
-			r.names.setSession(p.Session, "", p.Project(), now)
-		} else if claude := p.AdoptSession(); claude != nil {
-			r.names.setSession(claude.Session, "", claude.Project(), now)
-			news = true
-		}
-		if r.cfg.Containers != nil && p.Container != "" && r.names.ask(p.Container) {
-			go r.nameContainers()
-		}
-	}
-	todo := d.fresh
-	if news {
-		todo = make([]*process.Proc, 0, len(d.procs))
-		for _, p := range d.procs {
-			todo = append(todo, p)
-		}
-	}
-	process.ClassifyAll(todo, news)
+	r.welcome(d.fresh, d.procs, now)
 	d.fresh = nil
+	for _, p := range d.procs {
+		if p.Seen != d.frames {
+			p.Now = process.Usage{}
+		}
+	}
+	d.frames++
+	if !first { // the first one only sets the baseline
+		tick := &history.Tick{End: end, Length: d.length}
+		if d.totals != nil && r.reporter() == d {
+			tick.Totals = d.totals
+			r.watchVM(d, now)
+		}
+		r.write(d.name, tick, d.procs, d.gone)
+	}
+	d.gone = nil
 }
 
-func (d *Distro) all(yield func(*history.Tracked) bool) {
+// WSL shuts a distro down when the last program on the Windows side has let go
+// of it, no matter what still runs inside. The agent is held by such a program
+// too, so it has to leave a distro that nobody else uses, or the distro, and
+// with it the virtual machine and all its memory, would stay forever.
+//
+// For every program that holds on to the distro, WSL has a process in there
+// called Relay, with the PID of the first process that the program started.
+
+const relayPrefix = "Relay("
+
+func relayOf(pid uint32) string { return fmt.Sprintf("%s%d)", relayPrefix, pid) }
+
+// idle says whether the agent should leave.
+func (d *Distro) idle(now time.Time) bool {
+	const patience = 2 * time.Minute
+	r := d.r
+	init := d.procs[1]
+	if d.held() || init == nil || r.left[d.name] == init.StartKey { // it went on without the agent
+		d.inUse = now
+	}
+	if now.Sub(d.inUse) < patience {
+		return false
+	}
+	r.left[d.name] = init.StartKey
+	return true
+}
+
+// held says whether anyone but an agent holds on to the distro. If that cannot
+// be told, because this version of WSL works in another way, it says so too.
+func (d *Distro) held() bool {
+	var relays, agents []string
 	for _, p := range d.procs {
-		if !yield(&p.Tracked) {
-			return
+		switch {
+		case p.Name == agentproto.Program:
+			agents = append(agents, relayOf(p.PID))
+		case strings.HasPrefix(p.Name, relayPrefix):
+			relays = append(relays, p.Name)
 		}
 	}
+	others := 0
+	for _, name := range relays {
+		if !slices.Contains(agents, name) {
+			others++
+		}
+	}
+	return others > 0 || len(relays) == 0
 }
 
 // reporter picks the one distro whose numbers for the whole virtual machine

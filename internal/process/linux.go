@@ -3,10 +3,9 @@ package process
 import (
 	"path"
 	"strings"
-)
 
-// AgentName is the name of our own process inside WSL.
-const AgentName = "tr-agent"
+	"github.com/atreas/task-recorder/internal/agentproto"
+)
 
 // dockerDistro is the distro that Docker Desktop runs in.
 const dockerDistro = "docker-desktop"
@@ -78,11 +77,9 @@ func arguments(cmd string) []string {
 	return f[min(1, len(f)):]
 }
 
-// isInit recognizes WSL's own processes: its init and the ones that carry a
-// terminal's input and output.
-func (p *Proc) isInit() bool {
-	return p.PID == 1 || p.Exe == "/init" || strings.HasPrefix(p.Name, "init") || p.Name == "SessionLeader" || strings.HasPrefix(p.Name, "Relay(")
-}
+// isInit recognizes the first process and those of WSL itself, which are all
+// the same program: they carry the input and output of a terminal, for example.
+func (p *Proc) isInit() bool { return p.PID == 1 || p.Exe == "/init" }
 
 func (p *Proc) ownLinux() {
 	if s := p.inheritedSession(); s != "" {
@@ -93,7 +90,7 @@ func (p *Proc) ownLinux() {
 	case p.Container != "":
 		p.own(KindContainer+":"+p.Container, "")
 		return
-	case p.Name == AgentName:
+	case p.Name == agentproto.Program:
 		p.own(OwnerRecorder, "Task Recorder")
 		return
 	case strings.Contains(p.Cmd, ".vscode-server") && !p.IsClaude():

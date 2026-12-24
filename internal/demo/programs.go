@@ -44,8 +44,10 @@ func (p *program) start(now time.Time) *process.Proc {
 	return x
 }
 
-func (p *program) introduce(now time.Time) *agentproto.Process {
-	return &agentproto.Process{PID: int(p.pid), PPID: int(p.ppid), Start: uint64(p.pid), Born: now.Add(p.born()).UnixMilli(), Name: p.name,
+// introduce describes a program like the agent does. now is the end of the
+// made-up past, counted from when WSL started.
+func (p *program) introduce(now time.Duration) *agentproto.Process {
+	return &agentproto.Process{PID: int(p.pid), PPID: int(p.ppid), Start: uint64((now + p.born()) / agentproto.ClockTick), Name: p.name,
 		Cwd: p.folder, GitRoot: p.repo, Exe: p.exe, Session: p.session, Container: p.container, Cmd: p.command()}
 }
 
@@ -146,10 +148,10 @@ func wslPrograms() []*program {
 		{pid: 210, ppid: 1, name: "dockerd", exe: "/usr/bin/dockerd", use: steady(load{.02, 120, 0, 0})},
 		{pid: 400, ppid: 1, name: "claude", exe: claude, cmd: claude, folder: home + "shop", repo: home + "shop", session: sessionCheckout, use: steady(load{.15, 520, 0, .2})},
 		{pid: 410, ppid: 400, name: "node", exe: node, cmd: "node " + home + "shop/node_modules/vitest/vitest.mjs run", folder: home + "shop",
-			use: every(13*time.Minute, 0, 100*time.Second, load{.05, 260, 0, 0}, load{4.4, 1250, 9, 0})},
+			use: every(13*time.Minute, 0, 100*time.Second, load{.05, 260, 0, 0}, load{2.9, 1250, 9, 0})},
 		{pid: 500, ppid: 1, name: "claude", exe: claude, cmd: claude, folder: home + "image-search", repo: home + "image-search", session: sessionSearch, use: steady(load{.2, 610, 0, .3})},
 		{pid: 520, ppid: 500, name: "python3", exe: "/usr/bin/python3.12", cmd: "python3 train.py --epochs 40", folder: home + "image-search",
-			use: every(70*time.Second, 0, 42*time.Second, load{.6, 1500, 22, 0}, load{3.1, 1750, 3, 0})},
+			use: every(70*time.Second, 0, 42*time.Second, load{.6, 1500, 22, 0}, load{2.2, 1750, 3, 0})},
 		{pid: 600, ppid: 1, name: "node", exe: node, cmd: "node " + home + "blog/node_modules/.bin/astro dev", folder: home + "blog", repo: home + "blog", use: steady(load{.06, 340, 0, .02})},
 		{pid: 700, ppid: 1, name: "node", exe: node, cmd: "node " + home + ".vscode-server/bin/server-main.js", use: steady(load{.1, 480, .1, .1})},
 	}

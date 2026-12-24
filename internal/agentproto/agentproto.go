@@ -2,6 +2,9 @@
 // inside WSL. The agent writes one frame per tick to its standard output: a
 // line for everything that changed, closed by a Frame. Commands go the other
 // way. Lines are tab separated and start with a letter that says what they are.
+//
+// The agent is part of the recorder's program, so both ends always have the
+// same version.
 package agentproto
 
 import (
@@ -9,13 +12,19 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// Program is the name of the agent's file, and so of its process.
+const Program = "tr-agent"
+
+// ClockTick is the unit in which Linux tells when a process has started.
+const ClockTick = 10 * time.Millisecond
 
 // Process introduces a process, or describes it again after it has changed.
 type Process struct {
 	PID, PPID int
-	Start     uint64 // clock ticks since boot
-	Born      int64  // Unix time in ms, by the clock of the VM
+	Start     uint64 // clock ticks after the VM has booted
 	Name      string
 	Cwd       string
 	GitRoot   string
@@ -66,8 +75,7 @@ type Stopped struct {
 
 // Frame closes a tick.
 type Frame struct {
-	Time   int64 // Unix time in ms, by the clock of the VM
-	Others int   // processes besides WSL's own and the agent
+	Time int64 // ms since the VM has booted, which does not count the sleep of the PC
 }
 
 // Write sends one of the messages above. Texts must not contain tabs or line
@@ -75,7 +83,7 @@ type Frame struct {
 func Write(w io.Writer, message any) {
 	switch m := message.(type) {
 	case *Process:
-		fmt.Fprintf(w, "N\t%d\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.PID, m.Start, m.Born, m.PPID, m.Name, m.Cwd, m.GitRoot, m.Exe, m.Session, m.Container, m.Cmd)
+		fmt.Fprintf(w, "N\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.PID, m.Start, m.PPID, m.Name, m.Cwd, m.GitRoot, m.Exe, m.Session, m.Container, m.Cmd)
 	case *Usage:
 		fmt.Fprintf(w, "P\t%d\t%d\t%d\t%d\t%d\t%d\n", m.PID, m.CPU, m.Mem, m.Swap, m.Disk, m.Net)
 	case *VM:
@@ -91,7 +99,7 @@ func Write(w io.Writer, message any) {
 	case Stopped:
 		fmt.Fprintf(w, "K\t%d\t%s\n", m.PID, m.Result)
 	case Frame:
-		fmt.Fprintf(w, "T\t%d\t%d\n", m.Time, m.Others)
+		fmt.Fprintf(w, "T\t%d\n", m.Time)
 	default:
 		panic(fmt.Sprintf("agentproto: cannot write %T", message))
 	}
@@ -101,9 +109,9 @@ func Write(w io.Writer, message any) {
 func Parse(line string) any {
 	f := fields(strings.Split(strings.TrimRight(line, "\r\n"), "\t"))
 	switch kind, n := f[0], len(f); {
-	case kind == "N" && n == 12:
-		return &Process{PID: int(f.uint(1)), Start: f.uint(2), Born: int64(f.uint(3)), PPID: int(f.uint(4)),
-			Name: f[5], Cwd: f[6], GitRoot: f[7], Exe: f[8], Session: f[9], Container: f[10], Cmd: f[11]}
+	case kind == "N" && n == 11:
+		return &Process{PID: int(f.uint(1)), Start: f.uint(2), PPID: int(f.uint(3)),
+			Name: f[4], Cwd: f[5], GitRoot: f[6], Exe: f[7], Session: f[8], Container: f[9], Cmd: f[10]}
 	case kind == "P" && n == 7:
 		return &Usage{PID: int(f.uint(1)), CPU: f.uint(2), Mem: f.uint(3), Swap: f.uint(4), Disk: f.uint(5), Net: f.uint(6)}
 	case kind == "V" && n == 11:
@@ -119,8 +127,8 @@ func Parse(line string) any {
 		return Guarded{Count: int(f.uint(1))}
 	case kind == "K" && n == 3:
 		return Stopped{PID: int(f.uint(1)), Result: f[2]}
-	case kind == "T" && n == 3:
-		return Frame{Time: int64(f.uint(1)), Others: int(f.uint(2))}
+	case kind == "T" && n == 2:
+		return Frame{Time: int64(f.uint(1))}
 	}
 	return nil
 }

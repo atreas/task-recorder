@@ -11,7 +11,7 @@ import (
 )
 
 func TestStopEndsOnlyTheRightProcess(t *testing.T) {
-	c := winapi.Hidden(winapi.SystemFile("ping.exe"), "-n", "60", "127.0.0.1")
+	c := winapi.Hidden(t.Context(), winapi.SystemFile("ping.exe"), "-n", "60", "127.0.0.1")
 	if err := c.Start(); err != nil {
 		t.Skip(err)
 	}
@@ -19,7 +19,7 @@ func TestStopEndsOnlyTheRightProcess(t *testing.T) {
 	go func() { c.Wait(); close(ended) }()
 	defer c.Process.Kill()
 	s := New()
-	s.Sample(1000)
+	s.Sample(time.Now())
 	p := s.Procs()[uint32(c.Process.Pid)]
 	if p == nil {
 		t.Fatal("the process was not found")

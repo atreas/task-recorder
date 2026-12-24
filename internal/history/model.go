@@ -1,13 +1,13 @@
 // Package history stores what every process used, tick by tick, in compact
 // self-contained files, and adds the ticks up again for any range of time.
 //
-// History is kept per source: "win" for Windows, or the name of a WSL distro.
+// History is kept per source: Windows itself, or a WSL distro by its name.
 // docs/history-format.md describes the files.
 package history
 
-// Windows is the name of the source that covers Windows itself. Every other
-// source is a WSL distro.
-const Windows = "win"
+// Windows is the name of the source that covers Windows itself. The names of
+// distros cannot have an @, so none can be mistaken for it.
+const Windows = "@win"
 
 // Def is what is remembered about a process.
 type Def struct {
@@ -50,15 +50,11 @@ const (
 	WinThreads         // logical processors
 	WinDiskBusy        // the busiest disk, in 1/100 %
 	numWinTotals
-)
 
-// A one-minute tick keeps the highest second of the first four totals, and
-// moves the disk's busy time behind them.
-const (
-	rollupPeaks  = 6 // µs/s, KB, B/s, B/s
-	rollupBusy   = 10
-	numRollup    = 11
-	numOldTotals = 6 // files written before disk busy time was recorded
+	// A one-minute tick has the highest second of the first four behind these:
+	// µs/s, KB, B/s and B/s.
+	winPeaks  = numWinTotals
+	numMinute = winPeaks + NumScored
 )
 
 // Positions in Tick.Totals for the distro that reports for the WSL VM. All
@@ -76,16 +72,19 @@ const (
 	NumVMTotals
 )
 
-// isLevel says whether a total is a level, which is averaged over time, rather
-// than an amount, which is added up. n is the length of Tick.Totals.
-func isLevel(n, i int) bool {
-	switch i {
-	case WinMem, WinMemTotal, WinThreads:
-		return true
-	case VMSwap, VMSwapTotal:
-		return n > numWinTotals
+// The totals that are levels, which are averaged over time. The others are
+// amounts, which are added up.
+var (
+	winLevels = [...]bool{WinMem: true, WinMemTotal: true, WinThreads: true, WinDiskBusy: true}
+	vmLevels  = [NumVMTotals]bool{VMMem: true, VMMemTotal: true, VMThreads: true, VMSwap: true, VMSwapTotal: true}
+)
+
+// levels returns which totals of a source are levels.
+func levels(source string) []bool {
+	if source == Windows {
+		return winLevels[:]
 	}
-	return false
+	return vmLevels[:]
 }
 
 // Tracked is a running process together with the amounts that still have to be

@@ -80,26 +80,31 @@ func (p pidFD) ended(within time.Duration) bool {
 	return n == 1
 }
 
+const hadEnded = "had ended already"
+
 // stop ends the process with this PID and start time: politely at first, and
-// by force after five seconds.
+// by force if that does not help. It returns what became of it.
 func stop(pid int, start uint64) string {
+	const patience = 5 * time.Second
 	if pid <= 1 || pid == os.Getpid() || start == 0 {
 		return "refused"
 	}
 	p, err := openPID(pid)
-	if err != nil {
-		return "had ended already"
+	if err == syscall.ESRCH {
+		return hadEnded
+	} else if err != nil {
+		return err.Error() // the kernel is older than 5.3
 	}
 	defer p.close()
 	// The process is pinned now, so this cannot be about another one.
 	r := reader{make([]byte, 4096)}
 	if _, f, ok := splitStat(r.file("/proc/" + strconv.Itoa(pid) + "/stat")); !ok || number(f[statStart]) != start {
-		return "had ended already"
+		return hadEnded
 	}
 	if err := p.signal(syscall.SIGTERM); err != nil {
 		return err.Error()
 	}
-	if p.ended(5 * time.Second) {
+	if p.ended(patience) {
 		return "ended"
 	}
 	if err := p.signal(syscall.SIGKILL); err != nil {

@@ -47,22 +47,12 @@ func (g *guard) run() {
 
 // stopAll ends every process with one of these names at once.
 func stopAll(names map[string]bool) (stopped int) {
-	dir, err := os.Open("/proc")
-	if err != nil {
-		return 0
-	}
-	entries, _ := dir.Readdirnames(-1)
-	dir.Close()
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e)
-		if err != nil {
-			continue
-		}
+	for pid := range processes("/proc") {
 		p, err := openPID(pid)
 		if err != nil {
 			continue
 		}
-		comm, _ := os.ReadFile("/proc/" + e + "/comm")
+		comm, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
 		if names[strings.TrimSpace(string(comm))] && p.signal(syscall.SIGKILL) == nil {
 			stopped++
 		}

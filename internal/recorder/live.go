@@ -27,19 +27,18 @@ type liveRequest struct {
 }
 
 type liveAnswer struct {
-	View    *table       `json:"view"`
-	Members *memberTable `json:"members,omitempty"`
-	Now     present      `json:"now"`
+	View    *table   `json:"view"`
+	Members *members `json:"members,omitempty"`
+	Now     present  `json:"now"`
 }
 
 // present is what is known only about now and is not in the history.
 type present struct {
 	Machine winsample.Machine `json:"machine"`
-	Threads []int             `json:"cores,omitempty"` // load in %
+	Own     cost              `json:"own"`
+	Threads *threadTick       `json:"threads,omitempty"`
 	Process *presentProcess   `json:"proc,omitempty"`
 }
-
-var errNoSample = errors.New("no new data")
 
 // live waits for a tick that the window does not have yet.
 func (r *Recorder) live(ctx context.Context, q liveRequest) (*liveAnswer, error) {
@@ -49,46 +48,49 @@ func (r *Recorder) live(ctx context.Context, q liveRequest) (*liveAnswer, error)
 	r.viewMu.Lock()
 	defer r.viewMu.Unlock()
 	r.mu.Lock()
+	alive := r.alive()
+	r.seen.forgetEnded(alive)
 	groups, _ := r.snapshot(q.mode, "")
-	var members *history.Aggregate
-	var total int
+	x := &liveAnswer{Now: present{Machine: r.cfg.Windows.Machine(), Own: r.own}}
 	if q.group != "" {
-		members, total = r.snapshot(q.mode, q.group)
+		a, total := r.snapshot(q.mode, q.group)
+		x.Members = memberTable(a, total, alive)
+		r.seen.members = r.seen.members.introduce(x.Members.Processes, q.after, x.Members.Last)
 	}
-	x := &liveAnswer{Now: present{Machine: r.cfg.Windows.Machine()}}
 	if q.threads {
-		x.Now.Threads = r.cfg.Windows.Threads()
+		x.Now.Threads = r.threads.newest()
 	}
 	if q.process != "" {
 		x.Now.Process = r.describe(q.process)
 	}
 	r.mu.Unlock()
 	x.View = r.table(groups, q.mode)
-	if members != nil {
-		x.Members = r.memberTable(members, total)
-	}
+	r.seen.groups = r.seen.groups.introduce(x.View.Groups, q.after, x.View.Last)
 	return x, nil
 }
 
-// waitFor notes that a window is open and returns after the next sample.
+// waitFor notes that a window is open and returns when there is a tick that it
+// does not have. That can be an older one, if the clock was set back.
 func (r *Recorder) waitFor(ctx context.Context, q liveRequest) error {
 	const patience = 6 * time.Second
-	ctx, cancel := context.WithTimeoutCause(ctx, patience, errNoSample)
+	ctx, cancel := context.WithTimeoutCause(ctx, patience, errors.New("there are no new numbers; the PC may be too busy"))
 	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.liveUntil = time.Now().Add(attention)
-	if q.threads {
-		r.threadsUntil = r.liveUntil
-		r.cfg.Windows.WatchThreads(true)
-	}
 	if !r.fast {
 		select {
 		case r.wake <- struct{}{}:
 		default:
 		}
 	}
-	for r.last <= q.after || r.samples < 2 { // the first only sets the baseline
+	return r.await(ctx, func() bool { return r.windows != nil && r.last != q.after })
+}
+
+// await returns once ok holds, which can change with every sample, or with the
+// reason why ctx has ended. r.mu is held, except while it waits.
+func (r *Recorder) await(ctx context.Context, ok func() bool) error {
+	for !ok() {
 		sampled := r.sampled
 		r.mu.Unlock()
 		select {
@@ -112,8 +114,6 @@ func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total i
 		key, keep = processKey, r.seen.wantMembers
 	}
 	single := group != "" || m == byProcess
-	a = history.NewAggregate(r.last-r.length, r.length, 1, key)
-	a.Last = r.last
 	put := func(p *process.Proc, length int64) {
 		if group != "" {
 			if groupOf(p.Source, &p.Def) != group {
@@ -122,14 +122,20 @@ func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total i
 			total++
 		}
 		k := key(p.Source, &p.Def)
-		if single && p.Owner != process.OwnerVM && !keep[k] && !r.standsOut(p, length) {
-			return
+		if single && p.Owner != process.OwnerVM && !keep[k] {
+			if !r.standsOut(p, length) {
+				return
+			}
+			keep[k] = true // or its row would come and go
 		}
 		addProcess(a, k, p, length)
 	}
-	r.addSource(a, history.Windows, r.totals, r.length)
+	length := r.windows.Length
+	a = history.NewAggregate(r.last-length, length, 1, key)
+	a.Last = r.last
+	addSource(a, history.Windows, r.windows.Totals, length)
 	for _, p := range r.cfg.Windows.Procs() {
-		put(p, r.length)
+		put(p, length)
 	}
 	for _, d := range r.distros {
 		if d.last == 0 || time.Since(d.heard) > 3*calm { // nothing yet, or stuck
@@ -139,7 +145,7 @@ func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total i
 		if r.reporter() != d {
 			totals = nil
 		}
-		r.addSource(a, d.name, totals, d.length)
+		addSource(a, d.name, totals, d.length)
 		for _, p := range d.procs {
 			put(p, d.length)
 		}
@@ -147,7 +153,7 @@ func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total i
 	return a, total
 }
 
-func (r *Recorder) addSource(a *history.Aggregate, name string, totals []uint64, length int64) {
+func addSource(a *history.Aggregate, name string, totals []uint64, length int64) {
 	a.Length[name] = []float64{float64(length)}
 	a.AddTotals(name, totals, 0, float64(length), 1)
 }
@@ -177,9 +183,9 @@ func (r *Recorder) standsOut(p *process.Proc, length int64) bool {
 		disk   = 1 << 20   // bytes/s
 		net    = 100_000   // bit/s
 	)
-	seconds := float64(max(length, 1)) / 1000
+	seconds, threads := float64(length)/1000, float64(r.windows.Totals[history.WinThreads])
 	return p.Mem >= memory ||
-		float64(p.Now.CPU)/1e6 >= cpu*seconds*float64(r.totals[history.WinThreads]) ||
+		float64(p.Now.CPU)/1e6 >= cpu*seconds*threads ||
 		float64(p.Now.Disk) >= disk*seconds || float64(p.Now.Net)*8 >= net*seconds
 }
 

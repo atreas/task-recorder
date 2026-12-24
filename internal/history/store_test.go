@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -94,7 +93,7 @@ func (m *machine) check(t *testing.T, s *Store, from, step int64, n int, toleran
 	a := NewAggregate(from, step, n, byOwner)
 	a.Read(s)
 	for owner, want := range m.truth {
-		g := a.Groups["win|"+owner]
+		g := a.Groups[Windows+"|"+owner]
 		if g == nil {
 			t.Fatalf("%s is missing", owner)
 		}
@@ -137,6 +136,22 @@ func TestHistoryKeepsEveryAmount(t *testing.T) {
 	m.check(t, s, start, 12_000, 700, 0.03) // falls back to them
 }
 
+func TestNothingIsMissedWhileAFileIsFinished(t *testing.T) {
+	s := open(t, t.TempDir())
+	newMachine().record(s, time.Now().UnixMilli()-segmentLength, 100)
+	s.flush()
+	listed := list(s.dir)
+	s.Close()
+	if len(listed) != 1 || listed[0].end != 0 {
+		t.Fatalf("got %+v", listed)
+	}
+	in, err := NewAggregate(1, 1000, 1, byOwner).open(s.dir, &listed[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Close()
+}
+
 func TestCrashTailIsRecovered(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -168,7 +183,27 @@ func TestCrashTailIsRecovered(t *testing.T) {
 	}
 }
 
-// While someone else reads a finished live file it cannot be removed.
+// A full disk, or someone else who reads the file, can get in the way.
+func TestLeftoversAreFinishedLater(t *testing.T) {
+	s := open(t, t.TempDir())
+	now := time.Now().UnixMilli()
+	left := segmentID{"Left_over", now - 3*segmentLength}.livePath(s.dir)
+	var raw bytes.Buffer
+	w := newWriter(&raw)
+	w.tick(&Tick{End: now - 2*segmentLength, Length: 1000})
+	if err := errors.Join(w.flush(), os.WriteFile(left, raw.Bytes(), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	newMachine().record(s, now-2*segmentLength, 2000) // the segment is rotated once
+	s.Close()
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("it is still there: %v", err)
+	}
+	if files := list(s.dir); files[0].source != "Left_over" || files[0].end == 0 {
+		t.Errorf("not finished: %+v", files)
+	}
+}
+
 func TestLeftoverLiveFileIsNotCountedTwice(t *testing.T) {
 	s := open(t, t.TempDir())
 	start := (time.Now().UnixMilli()/segmentLength - 2) * segmentLength
@@ -185,7 +220,7 @@ func TestLeftoverLiveFileIsNotCountedTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.check(t, s, start, 12_000, 60, 0.0001)
-	s.prune()
+	s.tidy()
 	if _, err := os.Stat(live); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("it was not removed later: %v", err)
 	}
@@ -197,7 +232,7 @@ func TestPruneDropsOldAndOversize(t *testing.T) {
 	now := time.Now()
 	add := func(age time.Duration, suffix string, size int) string {
 		end := now.Add(-age).UnixMilli()
-		p := filepath.Join(dir, fmt.Sprintf("win_%d_%d%s", end-1000, end, suffix))
+		p := filepath.Join(dir, fmt.Sprintf("%s_%d_%d%s", Windows, end-1000, end, suffix))
 		if err := os.WriteFile(p, make([]byte, size), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -216,37 +251,64 @@ func TestPruneDropsOldAndOversize(t *testing.T) {
 }
 
 // A tick longer than a step must be shared out, not leave holes.
-func TestTicksSpreadOverShortSteps(t *testing.T) {
-	a := NewAggregate(10_000, 1000, 6, byOwner)
-	got := a.spread(nil, 9_500, 12_500)
-	want := []part{{0, 1. / 3}, {1, 1. / 3}, {2, .5 / 3}}
-	if !slices.EqualFunc(got, want, func(a, b part) bool { return a.step == b.step && math.Abs(a.share-b.share) < .001 }) {
-		t.Errorf("got %+v, want %+v", got, want)
-	}
-	if p := a.spread(nil, 1000, 9000); len(p) != 0 {
-		t.Errorf("outside the view: %+v", p)
+func TestLongTicksAreSharedOut(t *testing.T) {
+	near := func(a, b part) bool { return a.step == b.step && math.Abs(a.share-b.share) < .001 }
+	for name, c := range map[string]struct {
+		step, end, length int64
+		want              []part
+	}{
+		"longer than a step":  {1000, 12_500, 3000, []part{{0, 1. / 3}, {1, 1. / 3}, {2, .5 / 3}}},
+		"a minute":            {15_000, 70_000, 60_000, []part{{0, .25}, {1, .25}, {2, .25}, {3, .25}}},
+		"short":               {60_000, 12_500, 3000, []part{{0, 1}}},
+		"ends with the step":  {5000, 15_000, 2000, []part{{0, 1}}},
+		"before the start":    {1000, 9000, 8000, nil},
+		"short, before it":    {60_000, 9000, 2000, nil},
+		"after the last step": {1000, 90_000, 2000, nil},
+	} {
+		a := NewAggregate(10_000, c.step, 6, byOwner)
+		if got := a.split(nil, &Tick{End: c.end, Length: c.length}); !slices.EqualFunc(got, c.want, near) {
+			t.Errorf("%s: got %+v, want %+v", name, got, c.want)
+		}
 	}
 }
 
-func TestBusyTimeSurvivesRollup(t *testing.T) {
+func TestTotalsSurviveRollup(t *testing.T) {
+	const distro = "Ubuntu"
 	s := open(t, t.TempDir())
 	start := (time.Now().UnixMilli()/minute - 30) * minute
+	nobody := func(func(*Tracked) bool) {}
 	for i := range 90 {
-		busy := uint64(2000)
+		busy, swap := uint64(2000), uint64(100)
 		if i >= 30 {
-			busy = 8000
+			busy, swap = 8000, 300
 		}
-		s.Append(Windows, &Tick{End: start + int64(i+1)*tickLength, Length: tickLength, Totals: []uint64{1000, 5000, 3_000_000, 0, 64 << 20, 32, busy}}, nil, nil, newMachine().all)
+		end := start + int64(i+1)*tickLength
+		s.Append(Windows, &Tick{End: end, Length: tickLength, Totals: []uint64{1000, 5000, 3_000_000, 0, 64 << 20, 32, busy}}, nil, nil, nobody)
+		vm := &Tick{End: end, Length: tickLength}
+		if i%2 == 0 { // for the other half another distro reports
+			vm.Totals = []uint64{7000, 4096, 0, 0, 8192, 32, swap, 1024, 0}
+		}
+		s.Append(distro, vm, nil, nil, nobody)
 	}
 	check := func(form string) {
 		a := NewAggregate(start, minute, 3, byOwner)
 		a.Read(s)
-		for i, want := range []float64{2000, 8000, 8000} {
-			if got := a.Busy[i] / a.BusyLength[i]; got != want {
-				t.Errorf("%s, minute %d: busy %.0f, want %.0f", form, i, got, want)
+		for i := range 3 {
+			busy, swap := 8000., 300.
+			if i == 0 {
+				busy, swap = 2000, 100
 			}
-			if got := a.WinPeak[Disk][i]; math.Abs(got-1_500_000) > 1000 {
-				t.Errorf("%s, minute %d: disk peak %.0f", form, i, got)
+			for what, c := range map[string][2]float64{
+				"disk busy":     {a.Busy[i] / a.Length[Windows][i], busy},
+				"disk peak":     {a.WinPeak[Disk][i], 1_500_000},
+				"memory":        {a.Win[Mem][i] / a.Length[Windows][i], 5000},
+				"WSL CPU":       {a.VM[VMCPU][i], 15 * 7000},
+				"WSL swap":      {a.VM[VMSwap][i] / a.VMLength[i], swap},
+				"WSL installed": {a.VM[VMMemTotal][i] / a.VMLength[i], 8192},
+			} {
+				if c[0] != c[1] {
+					t.Errorf("%s, minute %d, %s: %.0f, want %.0f", form, i, what, c[0], c[1])
+				}
 			}
 		}
 	}
@@ -256,16 +318,20 @@ func TestBusyTimeSurvivesRollup(t *testing.T) {
 }
 
 func TestFileNames(t *testing.T) {
-	for name, want := range map[string]bool{
-		"win_1_2.raw.gz": true, "win_1_2.min.gz": true, "win_1_live.seg": true, "My-Distro-1_1_2.raw.gz": true,
-		"win_1_2.raw.gz.tmp": false, "win_x_2.raw.gz": false, "settings.json": false, "win_1_live.seg.gz": false, "a_1.raw.gz": false,
+	for name, want := range map[string]string{
+		"@win_1_2.raw.gz": Windows, "@win_1_2.min.gz": Windows, "@win_1_live.seg": Windows, "My_Distro-1.0_1_2.raw.gz": "My_Distro-1.0", "a_1_2_3.raw.gz": "a_1",
+		"@win_1_2.raw.gz.tmp": "", "@win_x_2.raw.gz": "", "settings.json": "", "@win_1_live.seg.gz": "", "a_1.raw.gz": "", "a b_1_2.raw.gz": "", "a_1_2": "",
 	} {
-		if _, ok := parseFile(name); ok != want {
-			t.Errorf("%s: got %v", name, ok)
+		if f, _ := parseFile(name); f.source != want {
+			t.Errorf("%s: got %q", name, f.source)
 		}
 	}
-	if got := SourceName(`../a b\c_d`); strings.ContainsAny(got, `/\ _`) {
-		t.Errorf("unsafe name %q", got)
+	s, err := Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.begin(`..\evil`, 1); err == nil {
+		t.Error("a file outside of the folder")
 	}
 }
 
@@ -281,8 +347,10 @@ func FuzzReadSegment(f *testing.F) {
 	}
 	f.Add(good.Bytes())
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		if _, err := rollup(raw, &bytes.Buffer{}); err != nil {
-			t.Fatal(err)
+		for _, source := range []string{Windows, "Ubuntu"} {
+			if _, err := rollup(source, raw, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		a := NewAggregate(0, 60_000, 10, byOwner)
 		r := &segmentReader{a: a, source: Windows, to: 600_000, length: make([]float64, 10), procs: map[int]*seen{}, member: map[*Group]bool{}}

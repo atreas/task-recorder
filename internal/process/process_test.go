@@ -1,6 +1,10 @@
 package process
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/atreas/task-recorder/internal/history"
+)
 
 type sample struct {
 	name, cmd, exe, cwd, git, session string
@@ -15,7 +19,7 @@ func linux(s sample) *Proc {
 }
 
 func windows(name, exe string, parent *Proc) *Proc {
-	p := &Proc{Source: "win", Parent: parent, WinSession: 1}
+	p := &Proc{Source: history.Windows, Parent: parent, WinSession: 1}
 	p.Name, p.Exe, p.PID = name, exe, 5000
 	p.Classify()
 	return p
@@ -83,8 +87,8 @@ func TestSessionReachesTheWholeTree(t *testing.T) {
 }
 
 func TestChainSurvivesALoop(t *testing.T) {
-	a := &Proc{Source: "win"}
-	b := &Proc{Source: "win", Parent: a}
+	a := &Proc{Source: history.Windows}
+	b := &Proc{Source: history.Windows, Parent: a}
 	a.Parent = b // a reused PID
 	a.Name, b.Name = "a.exe", "b.exe"
 	a.Classify()
@@ -95,7 +99,7 @@ func TestChainSurvivesALoop(t *testing.T) {
 }
 
 func TestProtectedProcesses(t *testing.T) {
-	lsass := &Proc{Source: "win"}
+	lsass := &Proc{Source: history.Windows}
 	lsass.Name, lsass.PID, lsass.Owner = "lsass.exe", 900, "n:x"
 	claude := &Proc{Source: "Ubuntu"}
 	claude.Name, claude.PID, claude.Owner = "claude", 77, "s:abc"

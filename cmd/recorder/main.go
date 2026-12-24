@@ -32,22 +32,20 @@ const (
 )
 
 type options struct {
-	dir        string
 	background bool
-	demo       bool
+	demo       string
 	until      int
-	trace      bool
+	trace      string
 	icon       string
 }
 
 func parse(args []string) (o options, err error) {
 	f := flag.NewFlagSet(appName, flag.ContinueOnError)
-	f.StringVar(&o.dir, "dir", filepath.Join(os.Getenv("LOCALAPPDATA"), folderName), "`folder` for history and settings")
 	f.BoolVar(&o.background, "background", false, "do not open the window")
-	f.BoolVar(&o.demo, "demo", false, "record a made-up PC; needs --dir and --until")
-	f.IntVar(&o.until, "until", 0, "stop when the process with this `PID` ends")
-	f.BoolVar(&o.trace, "trace-network", false, "only report network traffic by app to the recorder that uses --dir; needs administrator rights")
-	f.StringVar(&o.icon, "write-icon", "", "write the program's icon to `file` and stop; used by the build")
+	f.StringVar(&o.demo, "demo", "", "record a made-up PC, with history and settings in this `folder`; needs --until")
+	f.IntVar(&o.until, "until", 0, "end the demo when the process with this `PID` ends")
+	f.StringVar(&o.trace, "trace-network", "", "only report network traffic by app, to the recorder that uses this `folder`; needs administrator rights")
+	f.StringVar(&o.icon, "write-icon", "", "only write the program's icon to this `file`; used by the build")
 	return o, f.Parse(args)
 }
 
@@ -59,10 +57,12 @@ func main() {
 	switch {
 	case o.icon != "":
 		err = writeIcon(o.icon)
-	case o.trace:
-		err = traceNetwork(o.dir)
+	case o.trace != "":
+		err = traceNetwork(o.trace)
+	case o.demo != "":
+		err = runDemo(o.demo, o.until)
 	default:
-		err = record(o)
+		err = run(o.background)
 	}
 	if err != nil {
 		log.Print(err)
@@ -78,58 +78,19 @@ func writeIcon(path string) error {
 	return os.WriteFile(path, b, 0o600)
 }
 
-func record(o options) error {
-	if err := os.MkdirAll(o.dir, 0o700); err != nil {
-		return err
-	}
-	if !winapi.OnlyInstance(instanceName(o.dir)) { // it runs already
-		if !o.background {
-			openWindow()
-		}
-		return nil
-	}
-	saveMemory()
-	if err := logTo(filepath.Join(o.dir, "recorder.log")); err != nil {
-		return err
-	}
-	if o.demo {
-		return runDemo(o)
-	}
-	winapi.AboveNormalPriority()
-	return run(o)
-}
-
-// instanceName is the same for everyone who uses the same folder.
-func instanceName(dir string) string {
-	h := fnv.New64a()
-	h.Write([]byte(strings.ToLower(filepath.Clean(dir))))
-	return fmt.Sprintf("TaskRecorder-%x", h.Sum64())
-}
-
-// saveMemory trades a little work for a smaller program. Reading a long time
-// from the history needs a lot for a moment, so there is a limit as well.
-func saveMemory() {
-	const percent, limit = 40, 256 << 20
-	debug.SetGCPercent(percent)
-	debug.SetMemoryLimit(limit)
-}
-
-func logTo(path string) error {
-	const largest = 1 << 20
-	if info, err := os.Stat(path); err == nil && info.Size() > largest {
-		if err := os.Rename(path, path+".old"); err != nil {
-			return err
-		}
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+func run(background bool) error {
+	base, err := os.UserCacheDir() // %LOCALAPPDATA%
 	if err != nil {
 		return err
 	}
-	log.SetOutput(f)
-	return debug.SetCrashOutput(f, debug.CrashOptions{})
-}
-
-func run(o options) error {
+	dir := filepath.Join(base, folderName)
+	if first, err := prepare(dir); !first || err != nil {
+		if err == nil && !background { // it runs already
+			openWindow()
+		}
+		return err
+	}
+	winapi.AboveNormalPriority()
 	startup := winapi.Startup{Name: folderName, Args: "--background"}
 	var r *recorder.Recorder
 	icon := tray.New(appName, tray.Actions{
@@ -142,10 +103,10 @@ func run(o options) error {
 		},
 		End: func() { r.Close() },
 	})
-	r, err := recorder.New(recorder.Config{
-		Dir: o.dir, Windows: winsample.New(), Startup: startup, Containers: docker.Names,
+	r, err = recorder.New(recorder.Config{
+		Dir: dir, Windows: winsample.New(), Startup: startup, Containers: docker.Names,
 		Show: icon.Show, Warn: icon.Warn,
-		TraceNetwork: func() bool { return startTrace(o.dir) },
+		TraceNetwork: func() bool { return startTrace(dir) },
 	})
 	if err != nil {
 		return err
@@ -159,7 +120,7 @@ func run(o options) error {
 	go r.Run(stop)
 	go r.WatchWSL(stop)
 	go r.WatchSessions(stop)
-	if !o.background {
+	if !background {
 		openWindow()
 	}
 	icon.Run()
@@ -170,14 +131,47 @@ func run(o options) error {
 	return nil
 }
 
-// runDemo records a made-up PC for a window that has started this program.
-func runDemo(o options) error {
-	window, err := os.FindProcess(o.until)
+// prepare sets up a folder for one recorder, and the process for a long life.
+// It returns false if another recorder uses the folder.
+func prepare(dir string) (first bool, err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	if !winapi.OnlyInstance(instanceName(dir)) {
+		return false, nil
+	}
+	// A little more work for a smaller program. Reading a long time from the
+	// history needs a lot for a moment, so there is a limit as well.
+	const percent, limit = 40, 256 << 20
+	debug.SetGCPercent(percent)
+	debug.SetMemoryLimit(limit)
+
+	l, err := openLog(filepath.Join(dir, "recorder.log"))
+	if err != nil {
+		return false, err
+	}
+	log.SetOutput(l)
+	return true, nil
+}
+
+// instanceName is the same for everyone who uses the same folder.
+func instanceName(dir string) string {
+	h := fnv.New64a()
+	h.Write([]byte(strings.ToLower(filepath.Clean(dir))))
+	return fmt.Sprintf("TaskRecorder-%x", h.Sum64())
+}
+
+// runDemo records a made-up PC for the window that has started this program.
+func runDemo(dir string, until int) error {
+	window, err := os.FindProcess(until)
 	if err != nil {
 		return fmt.Errorf("the demo needs the window: %w", err)
 	}
+	if first, err := prepare(dir); !first || err != nil {
+		return err
+	}
 	w := demo.NewWorld(time.Now())
-	r, err := recorder.New(recorder.Config{Dir: o.dir, Windows: w, Startup: &demo.Startup{}, Containers: demo.Containers})
+	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &demo.Startup{}, Containers: demo.Containers})
 	if err != nil {
 		return err
 	}

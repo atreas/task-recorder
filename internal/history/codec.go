@@ -162,11 +162,8 @@ func readSegment(r io.Reader, onDef func(int, *Def), onTick func(*Tick)) {
 func (d *decoder) def() (int, *Def) {
 	index := int(d.uint())
 	x := &Def{PID: uint32(d.uint()), PPID: uint32(d.uint()), Start: int64(d.uint())}
-	for _, s := range [...]*string{&x.Name, &x.Program, &x.Cmd, &x.Cwd, &x.Owner, &x.OwnerName, &x.Chain} {
+	for _, s := range [...]*string{&x.Name, &x.Program, &x.Cmd, &x.Cwd, &x.Owner, &x.OwnerName, &x.Chain, &x.Exe} {
 		*s = d.string()
-	}
-	if len(d.buf) > 0 { // the earliest files end here
-		x.Exe = d.string()
 	}
 	return index, x
 }

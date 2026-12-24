@@ -4,6 +4,7 @@ package winapi
 
 import (
 	"os"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -15,43 +16,47 @@ type Startup struct {
 	Args string
 }
 
-const (
-	currentUser = 0x80000001
-	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
-)
+const currentUser = 0x80000001
 
-func (s Startup) location() (key, name uintptr) {
-	return uintptr(unsafe.Pointer(UTF16(runKey))), uintptr(unsafe.Pointer(UTF16(s.Name)))
+var startupKey = `Software\Microsoft\Windows\CurrentVersion\Run` // tests use another
+
+func (s Startup) command() (string, error) {
+	exe, err := os.Executable()
+	return `"` + exe + `" ` + s.Args, err
 }
 
-// On says whether the entry exists.
+// On says whether the entry exists and starts this program, rather than a copy
+// of it in another folder.
 func (s Startup) On() bool {
 	const onlyStrings = 2
-	key, name := s.location()
-	r, _, _ := Advapi32.NewProc("RegGetValueW").Call(currentUser, key, name, onlyStrings, 0, 0, 0)
-	return r == 0
+	stored := make([]uint16, 2*syscall.MAX_PATH)
+	size := uint32(2 * len(stored))
+	r, _, _ := Advapi32.NewProc("RegGetValueW").Call(currentUser, uintptr(unsafe.Pointer(UTF16(startupKey))), uintptr(unsafe.Pointer(UTF16(s.Name))),
+		onlyStrings, 0, uintptr(unsafe.Pointer(&stored[0])), uintptr(unsafe.Pointer(&size)))
+	command, err := s.command()
+	return r == 0 && err == nil && strings.EqualFold(syscall.UTF16ToString(stored), command)
 }
 
 // Set adds an entry for this program, or removes it.
 func (s Startup) Set(on bool) error {
-	key, name := s.location()
 	if !on {
-		r, _, _ := Advapi32.NewProc("RegDeleteKeyValueW").Call(currentUser, key, name)
+		r, _, _ := Advapi32.NewProc("RegDeleteKeyValueW").Call(currentUser, uintptr(unsafe.Pointer(UTF16(startupKey))), uintptr(unsafe.Pointer(UTF16(s.Name))))
 		if e := syscall.Errno(r); r != 0 && e != syscall.ERROR_FILE_NOT_FOUND {
 			return e
 		}
 		return nil
 	}
-	exe, err := os.Executable()
+	command, err := s.command()
 	if err != nil {
 		return err
 	}
-	command, err := syscall.UTF16FromString(`"` + exe + `" ` + s.Args)
+	value, err := syscall.UTF16FromString(command)
 	if err != nil {
 		return err
 	}
 	const stringType = 1
-	r, _, _ := Advapi32.NewProc("RegSetKeyValueW").Call(currentUser, key, name, stringType, uintptr(unsafe.Pointer(&command[0])), uintptr(2*len(command)))
+	r, _, _ := Advapi32.NewProc("RegSetKeyValueW").Call(currentUser, uintptr(unsafe.Pointer(UTF16(startupKey))), uintptr(unsafe.Pointer(UTF16(s.Name))),
+		stringType, uintptr(unsafe.Pointer(&value[0])), uintptr(2*len(value)))
 	if r != 0 {
 		return syscall.Errno(r)
 	}

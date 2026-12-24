@@ -3,13 +3,16 @@
 package recorder
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/atreas/task-recorder/internal/history"
 )
 
 // Settings are the choices the person makes in the window.
@@ -28,16 +31,39 @@ func DefaultSettings() Settings {
 	return Settings{WarnFree: true, WarnFreeGB: 4, WarnGrowth: true, WarnGrowthGB: 3, GuardGB: 1.5, NetMbps: 100}
 }
 
-// limited keeps the numbers within reason. A speed of 0 keeps the current one.
-func (s Settings) limited(current Settings) Settings {
-	between := func(v *float64, low, high float64) { *v = max(low, min(high, *v)) }
-	if s.NetMbps <= 0 {
-		s.NetMbps = current.NetMbps
+// limit is what one of the numbers can be.
+type limit struct {
+	number    *float64
+	low, high float64
+	name      string // for people
+	unit      string
+}
+
+func (s *Settings) limits() []limit {
+	return []limit{
+		{&s.WarnFreeGB, .5, 64, "the memory left in WSL for a warning", "GB"},
+		{&s.WarnGrowthGB, .5, 64, "the growth for a warning", "GB"},
+		{&s.GuardGB, .5, 16, "the memory left in WSL for stopping Chrome", "GB"},
+		{&s.NetMbps, 1, 100_000, "the network speed", "Mb/s"},
 	}
-	between(&s.WarnFreeGB, .5, 64)
-	between(&s.WarnGrowthGB, .5, 64)
-	between(&s.GuardGB, .5, 16)
-	between(&s.NetMbps, 1, 100_000)
+}
+
+// check says what the person has to correct.
+func (s Settings) check() error {
+	for _, l := range s.limits() {
+		if *l.number < l.low || *l.number > l.high {
+			return fmt.Errorf("%s has to be between %v and %v %s", l.name, l.low, l.high, l.unit)
+		}
+	}
+	return nil
+}
+
+// limited returns the closest settings that make sense. The file can hold
+// anything.
+func (s Settings) limited() Settings {
+	for _, l := range s.limits() {
+		*l.number = max(l.low, min(l.high, *l.number))
+	}
 	return s
 }
 
@@ -51,72 +77,110 @@ func (s Settings) guardLimit() int64 {
 
 const kbPerGB = 1 << 20
 
-// The files in Config.Dir.
-const (
-	settingsFile   = "settings.json"
-	sessionsFile   = "titles.json"
-	containersFile = "containers.json"
-	eventsFile     = "events.json"
-)
+// state is everything that has to survive a restart, by the name of its file
+// in Config.Dir; r.mu is held.
+func (r *Recorder) state() map[string]any {
+	return map[string]any{
+		"settings.json":   &r.settings,
+		"sessions.json":   &r.names.sessions,
+		"containers.json": &r.names.containers,
+		"events.json":     &r.events.list,
+	}
+}
 
-// remember is a little longer than the history lasts.
-const remember = 8 * 24 * time.Hour
+// savedState is the hash of a file as it was last read or written.
+type savedState [sha256.Size]byte
 
 // restore reads what an earlier run has saved.
 func (r *Recorder) restore(now time.Time) {
-	r.read(settingsFile, &r.settings)
-	r.settings = r.settings.limited(DefaultSettings())
-	r.read(sessionsFile, &r.names.sessions)
-	r.read(containersFile, &r.names.containers)
-	r.read(eventsFile, &r.events.list)
+	for name, v := range r.state() {
+		b, err := os.ReadFile(filepath.Join(r.cfg.Dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = json.Unmarshal(b, v)
+		}
+		if err != nil {
+			logError(name, err)
+			continue
+		}
+		r.saved[name] = sha256.Sum256(b)
+	}
+	r.settings = r.settings.limited()
+	r.events.finish()
+	r.forget(now)
+}
+
+// forget drops the names and events that nothing in the history is about any
+// more; r.mu is held.
+func (r *Recorder) forget(now time.Time) {
+	const remember = history.MaxAge + 24*time.Hour
 	r.names.forget(now.Add(-remember))
 	r.events.forget(now.Add(-remember))
 }
 
-// save writes what has changed; r.mu is held.
-func (r *Recorder) save() {
-	if r.names.changed {
-		r.write(sessionsFile, r.names.sessions)
-		r.write(containersFile, r.names.containers)
-		r.names.changed = false
+// save writes the files whose content has changed since it was last written.
+// Those that cannot be written now are tried again the next time.
+func (r *Recorder) save() error {
+	r.saving.Lock()
+	defer r.saving.Unlock()
+	contents, err := r.contents()
+	for name, b := range contents {
+		if hash := sha256.Sum256(b); r.saved[name] != hash {
+			if e := replaceFile(filepath.Join(r.cfg.Dir, name), b); e != nil {
+				err = errors.Join(err, e)
+				continue
+			}
+			r.saved[name] = hash
+		}
 	}
-	if r.events.changed {
-		r.write(eventsFile, r.events.list)
-		r.events.changed = false
+	return err
+}
+
+// contents returns what belongs into the files. The disk can be slow, so
+// nothing is written while r.mu is held.
+func (r *Recorder) contents() (map[string][]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	contents := map[string][]byte{}
+	var errs error
+	for name, v := range r.state() {
+		b, err := json.Marshal(v)
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+		contents[name] = b
+	}
+	return contents, errs
+}
+
+func (r *Recorder) keepSaved(stop <-chan struct{}) {
+	t := time.NewTicker(roundEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			if err := r.save(); err != nil {
+				logError("save", err)
+			}
+		case <-stop:
+			return
+		}
 	}
 }
 
-func (r *Recorder) read(name string, v any) {
-	b, err := os.ReadFile(filepath.Join(r.cfg.Dir, name))
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err == nil {
-		err = json.Unmarshal(b, v)
-	}
-	if err != nil {
-		logError(name, err)
-	}
-}
-
-func (r *Recorder) write(name string, v any) {
-	if err := WriteFile(filepath.Join(r.cfg.Dir, name), v); err != nil {
-		logError(name, err)
-	}
-}
-
-// WriteFile replaces a file with v as JSON. A crash leaves either the old or
-// the new one.
-func WriteFile(path string, v any) error {
-	b, err := json.Marshal(v)
+// replaceFile leaves either the old or the new file if the PC crashes.
+func replaceFile(path string, content []byte) error {
+	temporary := path + ".new"
+	f, err := os.OpenFile(temporary, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	temporary := path + ".new"
-	if err := os.WriteFile(temporary, b, 0o600); err != nil {
+	_, err = f.Write(content)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(temporary, path)
 }
-
-func logError(what string, err error) { log.Printf("%s: %v", what, err) }

@@ -6,9 +6,9 @@
 package winsample
 
 import (
-	"maps"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/atreas/task-recorder/internal/history"
@@ -23,6 +23,7 @@ var (
 	systemTimes   = winapi.Kernel32.NewProc("GetSystemTimes")
 	tickCount     = winapi.Kernel32.NewProc("GetTickCount64")
 	deviceControl = winapi.Kernel32.NewProc("DeviceIoControl")
+	unbiasedTime  = syscall.NewLazyDLL("kernelbase.dll").NewProc("QueryUnbiasedInterruptTimePrecise")
 )
 
 // Classes of NtQuerySystemInformation.
@@ -36,6 +37,7 @@ type Sampler struct {
 	buf     []byte
 	procs   map[uint32]*process.Proc
 	tick    uint32
+	at      uint64 // the time of the last sample; see awake
 	count   counts
 	memory  memoryStatusEx
 	cpu     cpuMeter
@@ -48,10 +50,19 @@ type Sampler struct {
 // counts are sums over all processes.
 type counts struct{ processes, threads, handles int }
 
-// New prepares a sampler. The first call of Sample only sets the baseline.
+// Sample is what Windows did since the sample before.
+type Sample struct {
+	Length  int64           // ms, without the time that the PC slept; 0 for the first one, which only sets the baseline
+	Totals  []uint64        // in the order of history.WinCPU and so on
+	Threads []int           // the load of each logical processor in percent, or nil if it is not known
+	Fresh   []*process.Proc // processes that are new, or were there from the beginning
+	Gone    []*process.Proc // and that have ended
+}
+
+// New prepares a sampler.
 func New() *Sampler {
 	return &Sampler{buf: make([]byte, 2<<20), procs: map[uint32]*process.Proc{},
-		cpu: newCPUMeter(), disks: openDisks(), net: adapters{row: make([]uint64, rowSize/8)}, details: newDetails()}
+		cpu: newCPUMeter(), net: adapters{row: make([]uint64, rowSize/8)}, details: newDetails()}
 }
 
 // Procs returns the processes of the last sample, by PID.
@@ -103,6 +114,22 @@ const (
 	hundredNs            = 10                      // per µs
 )
 
+// awake is how long the PC has been running, without the time that it slept,
+// in 100 ns.
+func awake() (t uint64) {
+	unbiasedTime.Call(uintptr(unsafe.Pointer(&t)))
+	return t
+}
+
+// since returns the ms since the last sample, at least 1, or 0 if this is the
+// first one.
+func (s *Sampler) since(now uint64) int64 {
+	if s.at == 0 {
+		return 0
+	}
+	return max(1, int64((now-s.at+hundredNs*500)/(hundredNs*1000)))
+}
+
 // listProcesses fills s.buf with a snapshot of all processes. It is one system
 // call, but Windows walks every thread of the machine for it, and that is
 // nearly all the work the recorder does. So nothing else here may ask for the
@@ -121,26 +148,48 @@ func (s *Sampler) listProcesses() bool {
 	}
 }
 
-// Sample measures everything once. length is the time since the last call in
-// ms. It returns the totals in the order of history.WinCPU and so on, and the
-// processes that have ended. totals is nil if Windows did not answer.
-func (s *Sampler) Sample(length int64) (totals []uint64, gone []*process.Proc) {
+// Sample measures everything once. It returns nil if Windows did not answer;
+// then the next sample covers this time too. The clock on the wall does not
+// matter here.
+func (s *Sampler) Sample(time.Time) *Sample {
+	now := awake()
 	if !s.listProcesses() {
-		return nil, nil
+		return nil
 	}
+	x := &Sample{Length: s.since(now)}
+	s.at = now
 	s.tick++
-	used := s.cpu.sample()
+	used, threads := s.cpu.sample() // first, because it finds the factor for the processes
+	x.Threads = threads
+	s.takeAll(x)
+	s.introduce(x.Fresh)
+	s.addNetwork()
+	s.memory.read()
+	moved, busy := s.disks.sample(x.Length)
+	x.Totals = []uint64{
+		history.WinCPU:      used,
+		history.WinMem:      (s.memory.total - s.memory.available) / 1024,
+		history.WinDisk:     moved,
+		history.WinNet:      s.net.sample(x.Length),
+		history.WinMemTotal: s.memory.total / 1024,
+		history.WinThreads:  uint64(runtime.NumCPU()),
+		history.WinDiskBusy: uint64(busy*10_000 + 0.5),
+	}
+	return x
+}
+
+// takeAll goes through the list of processes.
+func (s *Sampler) takeAll(result *Sample) {
 	s.count = counts{}
-	var fresh []*process.Proc
 	for offset := 0; ; {
 		x := (*systemProcess)(unsafe.Pointer(&s.buf[offset]))
 		if x.pid != 0 { // the idle process is not one
 			p, isNew, before := s.take(x)
 			if before != nil {
-				gone = append(gone, before)
+				result.Gone = append(result.Gone, before)
 			}
 			if isNew {
-				fresh = append(fresh, p)
+				result.Fresh = append(result.Fresh, p)
 			}
 		}
 		s.count.processes++
@@ -153,23 +202,10 @@ func (s *Sampler) Sample(length int64) (totals []uint64, gone []*process.Proc) {
 	}
 	for pid, p := range s.procs {
 		if p.Seen != s.tick {
-			gone = append(gone, p)
+			result.Gone = append(result.Gone, p)
 			delete(s.procs, pid)
 		}
 	}
-	s.introduce(fresh)
-	s.addNetwork()
-	s.memory.read()
-	moved, busy := s.disks.sample()
-	return []uint64{
-		history.WinCPU:      used,
-		history.WinMem:      (s.memory.total - s.memory.available) / 1024,
-		history.WinDisk:     moved,
-		history.WinNet:      s.net.sample(length),
-		history.WinMemTotal: s.memory.total / 1024,
-		history.WinThreads:  uint64(runtime.NumCPU()),
-		history.WinDiskBusy: uint64(busy*10_000 + 0.5),
-	}, gone
 }
 
 // take updates one process from the list. before is an ended one that had the
@@ -203,18 +239,15 @@ func (s *Sampler) take(x *systemProcess) (p *process.Proc, isNew bool, before *p
 	return p, isNew, before
 }
 
-// introduce finds out what new processes are and whom they belong to.
+// introduce finds out what new processes are and what started them.
 func (s *Sampler) introduce(fresh []*process.Proc) {
 	for _, p := range fresh {
 		s.details.read(p)
-	}
-	for _, p := range fresh {
 		// A parent that is younger than its child is a stranger with a reused PID.
 		if parent := s.procs[p.PPID]; parent != nil && parent != p && parent.StartKey <= p.StartKey {
 			p.Parent = parent
 		}
 	}
-	process.ClassifyAll(fresh, false)
 }
 
 func (s *Sampler) addNetwork() {
@@ -261,28 +294,9 @@ func (s *Sampler) Machine() Machine {
 		MHz: s.cpu.clock(), Processes: s.count.processes, Threads: s.count.threads, Handles: s.count.handles, Up: int64(up / 1000),
 		Available: int64(s.memory.available / mb), CommitMax: int64(s.memory.commitLimit / mb),
 		Commit: int64((s.memory.commitLimit - s.memory.commitAvailable) / mb),
-		Disks:  s.disks.present(), Adapters: s.net.list(),
+		Disks:  s.disks.list(), Adapters: s.net.list(),
 	}
 }
-
-// Threads returns the load of every logical processor over the last sample in
-// percent, or nil. It is only measured between calls of WatchThreads.
-func (s *Sampler) Threads() []int { return s.cpu.threads() }
-
-// WatchThreads starts or ends measuring each logical processor.
-func (s *Sampler) WatchThreads(on bool) { s.cpu.watchThreads(on) }
-
-// DiskBusy is the share of time the busiest disk worked in the last sample.
-func (s *Sampler) DiskBusy() float64 { return s.disks.busy }
 
 // CPUFactor turns plain CPU time into the figure Task Manager shows.
 func (s *Sampler) CPUFactor() float64 { return s.cpu.factor }
-
-// All yields the processes in the form the history takes them.
-func (s *Sampler) All(yield func(*history.Tracked) bool) {
-	for p := range maps.Values(s.procs) {
-		if !yield(&p.Tracked) {
-			return
-		}
-	}
-}

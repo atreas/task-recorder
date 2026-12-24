@@ -16,14 +16,15 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/atreas/task-recorder/internal/agentproto"
+	"github.com/atreas/task-recorder/internal/session"
 )
 
 const (
 	defaultEvery = 2 * time.Second
 	minEvery     = 500 * time.Millisecond
-	titlesEvery  = 3 // ticks
 )
 
 // output writes whole messages from several goroutines.
@@ -52,15 +53,21 @@ func main() {
 		os.Exit(0) // the recorder went away
 	}()
 	go g.run()
-	run(out, &every)
+	running := make(chan []string)
+	go watchTitles(running, out)
+	run(out, &every, running)
 }
 
-func run(out *output, every *atomic.Int64) {
+func run(out *output, every *atomic.Int64, sessions chan<- []string) {
 	s := newSampler(out.w)
 	next := time.Now()
 	for {
 		if err := frame(s, out); err != nil {
 			return
+		}
+		select {
+		case sessions <- s.sessions():
+		default: // it is still reading
 		}
 		next = next.Add(time.Duration(every.Load()))
 		if d := time.Until(next); d > 0 {
@@ -74,15 +81,29 @@ func run(out *output, every *atomic.Int64) {
 func frame(s *sampler, out *output) error {
 	out.mu.Lock()
 	defer out.mu.Unlock()
-	others := s.sample()
+	s.sample()
 	s.sockets.sample(s)
 	s.report()
 	s.vm()
-	if s.tick%titlesEvery == 0 {
-		s.titles.report(s)
-	}
-	agentproto.Write(out.w, agentproto.Frame{Time: time.Now().UnixMilli(), Others: others})
+	agentproto.Write(out.w, agentproto.Frame{Time: sinceBoot().Milliseconds()})
 	return out.w.Flush()
+}
+
+// sinceBoot reads the clock that Linux dates the start of processes with.
+func sinceBoot() time.Duration {
+	const bootTime = 7 // CLOCK_BOOTTIME
+	var t syscall.Timespec
+	syscall.Syscall(syscall.SYS_CLOCK_GETTIME, bootTime, uintptr(unsafe.Pointer(&t)), 0)
+	return time.Duration(t.Nano())
+}
+
+// watchTitles sends what the sessions are called. It is kept apart from
+// sampling, because the home folders may be somewhere slow.
+func watchTitles(running <-chan []string, out *output) {
+	titles := session.NewTitles("/home/*", "/root")
+	for ids := range running {
+		titles.Look(ids, time.Now(), func(id, title string) { out.say(agentproto.Title{Session: id, Text: title}) })
+	}
 }
 
 // keepResponsive lets the agent go on answering while the rest of the VM is

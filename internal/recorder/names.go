@@ -3,6 +3,9 @@
 package recorder
 
 import (
+	"cmp"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,82 +13,128 @@ import (
 	"github.com/atreas/task-recorder/internal/process"
 )
 
-// sessionName is what is known about a Claude Code session. Titles change
-// while a session goes on, so they are looked up when they are shown.
-type sessionName struct {
-	Title string `json:"title,omitempty"`
-	Where string `json:"where,omitempty"` // the project
-	Seen  int64  `json:"seen"`
+// label is what a Claude Code session or a container is called. Both can get
+// their name late, so it is looked up when it is shown.
+type label struct {
+	Name  string `json:"name,omitempty"`  // "" if there is none
+	Where string `json:"where,omitempty"` // the project of a session
+	Seen  int64  `json:"seen"`            // when it last ran, to the hour; Unix time in ms
+}
+
+// saw notes that something still runs. It does so once an hour, because every
+// change means that the file is written again.
+func (l *label) saw(now time.Time) {
+	if ms := now.UnixMilli(); ms-l.Seen >= time.Hour.Milliseconds() || ms < l.Seen {
+		l.Seen = ms
+	}
 }
 
 type names struct {
-	sessions   map[string]*sessionName
-	containers map[string]string // by short ID
-	asked      map[string]bool   // containers that were looked up
-	asking     bool
-	changed    bool
+	sessions   map[string]*label // by ID
+	containers map[string]*label // by short ID
+	asking     bool              // for the names of containers
 }
 
 func newNames() names {
-	return names{sessions: map[string]*sessionName{}, containers: map[string]string{}, asked: map[string]bool{}}
+	return names{sessions: map[string]*label{}, containers: map[string]*label{}}
 }
 
-// forget drops the sessions not seen since before. It also repairs maps that
-// were read from a file saying "null".
+// forget drops what was last seen before a time.
 func (n *names) forget(before time.Time) {
-	if n.sessions == nil {
-		n.sessions = map[string]*sessionName{}
+	for _, labels := range []*map[string]*label{&n.sessions, &n.containers} {
+		if *labels == nil { // the file said "null"
+			*labels = map[string]*label{}
+		}
+		maps.DeleteFunc(*labels, func(_ string, l *label) bool { return l == nil || l.Seen < before.UnixMilli() })
 	}
-	if n.containers == nil {
-		n.containers = map[string]string{}
+}
+
+// session returns the label of a session that runs, and makes one if needed.
+func (n *names) session(id string, now time.Time) *label {
+	l := n.sessions[id]
+	if l == nil {
+		l = &label{}
+		n.sessions[id] = l
 	}
-	for id, s := range n.sessions {
-		if s == nil || s.Seen < before.UnixMilli() {
-			delete(n.sessions, id)
-			n.changed = true
+	l.saw(now)
+	return l
+}
+
+// stillThere keeps the names of what p belongs to from being forgotten.
+func (n *names) stillThere(p *process.Proc, now time.Time) {
+	if l := n.sessions[p.Session]; l != nil {
+		l.saw(now)
+	}
+	if l := n.containers[p.Container]; l != nil {
+		l.saw(now)
+	}
+}
+
+// welcome finds out whom new processes belong to. procs are all that run on
+// their side, the new ones included; r.mu is held.
+func (r *Recorder) welcome(fresh []*process.Proc, procs map[uint32]*process.Proc, now time.Time) {
+	if len(fresh) == 0 {
+		return
+	}
+	// A Claude Code process can change its session. Those that it started before
+	// still name the old one, so the youngest has the last word.
+	slices.SortFunc(fresh, func(a, b *process.Proc) int { return cmp.Compare(a.StartKey, b.StartKey) })
+	adopted, contained := false, false
+	for _, p := range fresh {
+		claude := p.AdoptSession()
+		adopted = adopted || claude != nil
+		if p.IsClaude() && p.Session != "" {
+			claude = p
+		}
+		if claude != nil {
+			l := r.names.session(claude.Session, now)
+			l.Where = cmp.Or(claude.Project(), l.Where)
+		}
+		contained = contained || p.Container != ""
+	}
+	if adopted { // everything below may have a new owner
+		fresh = slices.Collect(maps.Values(procs))
+	}
+	process.ClassifyAll(fresh, adopted)
+	if contained {
+		r.nameContainers()
+	}
+}
+
+// nameContainers looks up the names of running containers that have no label
+// yet, one lookup at a time; r.mu is held.
+func (r *Recorder) nameContainers() {
+	if r.cfg.Containers == nil || r.names.asking || len(r.unnamedContainers()) == 0 {
+		return
+	}
+	r.names.asking = true
+	go func() {
+		time.Sleep(time.Second) // they often start together
+		r.mu.Lock()
+		wanted := r.unnamedContainers()
+		r.mu.Unlock()
+		found, err := r.cfg.Containers()
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.names.asking = false
+		if err != nil {
+			logError("names of containers", err) // the next round tries again
+			return
+		}
+		for _, id := range wanted {
+			r.names.containers[id] = &label{Name: found[id], Seen: time.Now().UnixMilli()}
+		}
+		r.nameContainers() // others may have started meanwhile
+	}()
+}
+
+func (r *Recorder) unnamedContainers() (ids []string) {
+	for p := range r.running() {
+		if id := p.Container; id != "" && r.names.containers[id] == nil && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
-}
-
-// setSession notes the title or the project of a session, whichever is not "".
-func (n *names) setSession(id, title, where string, now time.Time) {
-	s := n.sessions[id]
-	if s == nil {
-		s = &sessionName{}
-		n.sessions[id] = s
-	}
-	if title != "" {
-		s.Title = title
-	}
-	if where != "" {
-		s.Where = where
-	}
-	s.Seen = now.UnixMilli()
-	n.changed = true
-}
-
-// ask says whether to look up the names of all containers now, because this one
-// is new. One lookup at a time serves everyone who asks meanwhile.
-func (n *names) ask(container string) bool {
-	if n.containers[container] != "" || n.asked[container] {
-		return false
-	}
-	n.asked[container] = true
-	if n.asking {
-		return false
-	}
-	n.asking = true
-	return true
-}
-
-func (n *names) addContainers(found map[string]string) {
-	n.asking = false
-	for id, name := range found {
-		if n.containers[id] != name {
-			n.containers[id] = name
-			n.changed = true
-		}
-	}
+	return ids
 }
 
 func side(source string) string {
@@ -102,18 +151,16 @@ func (n *names) owner(source string, d *history.Def) (name, about string) {
 	case process.KindSession:
 		const short = 8
 		name, about = "Claude session "+id[:min(short, len(id))], "Claude session"
-		if s := n.sessions[id]; s != nil {
-			if s.Title != "" {
-				name = s.Title
-			}
-			if s.Where != "" {
-				about += " in " + s.Where
+		if l := n.sessions[id]; l != nil {
+			name = cmp.Or(l.Name, name)
+			if l.Where != "" {
+				about += " in " + l.Where
 			}
 		}
 		return name, about + ", " + side(source)
 	case process.KindContainer:
-		if name := n.containers[id]; name != "" {
-			return name, "Docker container"
+		if l := n.containers[id]; l != nil && l.Name != "" {
+			return l.Name, "Docker container"
 		}
 		return "Container " + id, "Docker container"
 	case process.KindProject:

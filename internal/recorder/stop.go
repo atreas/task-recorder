@@ -64,7 +64,7 @@ func (r *Recorder) stop(q stopRequest) stopAnswer {
 			continue
 		}
 		key := processKey(p.Source, &p.Def)
-		if q.Really && (!agreed[key] || !r.end(p)) {
+		if q.Really && (!agreed[key] || !r.end(p)) { // not agreed to, or it cannot be stopped
 			continue
 		}
 		x.Processes = append(x.Processes, stopItem{key, p.Program, p.Cmd, p.PID, p.Mem / 1024})
@@ -75,8 +75,7 @@ func (r *Recorder) stop(q stopRequest) stopAnswer {
 // end stops one process, or asks the agent to; r.mu is held.
 func (r *Recorder) end(p *process.Proc) bool {
 	if p.Source != history.Windows {
-		r.distros[p.Source].commands.Send(agentproto.Stop(p.PID, p.StartKey))
-		return true
+		return r.distros[p.Source].commands.Send(agentproto.Stop(p.PID, p.StartKey))
 	}
 	if err := r.cfg.Windows.Stop(p); err != nil {
 		log.Printf("stop %s, PID %d: %v", p.Name, p.PID, err)

@@ -5,12 +5,11 @@ package winsample
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
 
+	"github.com/atreas/task-recorder/internal/gitrepo"
 	"github.com/atreas/task-recorder/internal/process"
 	"github.com/atreas/task-recorder/internal/redact"
 	"github.com/atreas/task-recorder/internal/session"
@@ -21,6 +20,7 @@ var (
 	queryProcess  = ntdll.NewProc("NtQueryInformationProcess")
 	readMemory    = winapi.Kernel32.NewProc("ReadProcessMemory")
 	queryDevice   = winapi.Kernel32.NewProc("QueryDosDeviceW")
+	driveType     = winapi.Kernel32.NewProc("GetDriveTypeW")
 	versionDLL    = syscall.NewLazyDLL("version.dll")
 	versionSize   = versionDLL.NewProc("GetFileVersionInfoSizeW")
 	versionInfo   = versionDLL.NewProc("GetFileVersionInfoW")
@@ -31,19 +31,39 @@ var (
 type details struct {
 	volumes      map[string]string // \Device\HarddiskVolume3 -> C:
 	descriptions map[string]string // by program file
-	gitRoots     map[string]string // by folder
+	repos        *gitrepo.Finder
 }
 
 func newDetails() details {
-	d := details{volumes: map[string]string{}, descriptions: map[string]string{}, gitRoots: map[string]string{}}
+	return details{volumes: map[string]string{}, descriptions: map[string]string{}, repos: gitrepo.NewFinder(onLocalDrive)}
+}
+
+// findVolumes notes which device is behind each drive letter.
+func (d *details) findVolumes() {
+	clear(d.volumes)
 	buf := make([]uint16, 512)
-	for l := 'A'; l <= 'Z'; l++ {
-		drive := string(l) + ":"
+	for drive := range driveNames {
 		if n, _, _ := queryDevice.Call(uintptr(unsafe.Pointer(winapi.UTF16(drive))), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
 			d.volumes[syscall.UTF16ToString(buf)] = drive
 		}
 	}
-	return d
+}
+
+// driveNames yields A: to Z:, whether they exist or not.
+func driveNames(yield func(string) bool) {
+	for l := 'A'; l <= 'Z' && yield(string(l)+":"); l++ {
+	}
+}
+
+// onLocalDrive says whether a file can be opened without waiting for the
+// network.
+func onLocalDrive(path string) bool {
+	const remote = 4
+	if len(path) < 3 || path[1] != ':' {
+		return false
+	}
+	kind, _, _ := driveType.Call(uintptr(unsafe.Pointer(winapi.UTF16(path[:2] + `\`))))
+	return kind != remote
 }
 
 // systemPID is the process that stands for the Windows kernel.
@@ -55,15 +75,16 @@ func (d *details) read(p *process.Proc) {
 	}
 	p.Exe = d.path(p.PID)
 	if p.PID > systemPID {
+		const longestFolder = 200
 		b := readBlock(p.PID)
-		p.Session = b.session
+		p.Session = session.ID(b.session)
 		if p.Session == "" && p.IsClaude() {
 			p.Session = session.FromCommand(b.command)
 		}
-		p.Cmd = redact.Clip(redact.Command(redact.Clip(b.command, 4000)), 1000)
-		p.Cwd = redact.Clip(strings.TrimRight(b.folder, `\`), 200)
+		p.Cmd = redact.Command(b.command)
+		p.Cwd = redact.Clip(strings.TrimRight(b.folder, `\`), longestFolder)
 		if process.IsDevRuntime(p.Name) {
-			p.GitRoot = d.gitRoot(p.Cwd)
+			p.GitRoot = d.repos.Root(p.Cwd)
 		}
 	}
 	if p.Cmd == "" {
@@ -85,57 +106,53 @@ func (d *details) path(pid uint32) string {
 		return ""
 	}
 	path := syscall.UTF16ToString(buf)
-	for device, drive := range d.volumes {
-		if rest, ok := strings.CutPrefix(path, device+`\`); ok {
-			return drive + `\` + rest
+	if drive := d.withDrive(path); drive != "" {
+		return drive
+	}
+	if strings.HasPrefix(path, `\Device\HarddiskVolume`) { // on a drive that is new
+		d.findVolumes()
+		if drive := d.withDrive(path); drive != "" {
+			return drive
 		}
 	}
 	return path
 }
 
-// gitRoot returns the repository that a folder is in, or "".
-func (d *details) gitRoot(folder string) string {
-	if len(folder) < 4 || folder[1] != ':' { // never look on the network
-		return ""
-	}
-	if root, ok := d.gitRoots[folder]; ok {
-		return root
-	}
-	root := ""
-	for f := folder; len(f) > len(`C:\`); f = filepath.Dir(f) {
-		if _, err := os.Lstat(filepath.Join(f, ".git")); err == nil {
-			root = f
-			break
+// withDrive replaces the device in a path by its drive letter, if it has one.
+func (d *details) withDrive(path string) string {
+	for device, drive := range d.volumes {
+		if rest, ok := strings.CutPrefix(path, device+`\`); ok {
+			return drive + `\` + rest
 		}
 	}
-	if len(d.gitRoots) > 2000 {
-		clear(d.gitRoots)
-	}
-	d.gitRoots[folder] = root
-	return root
+	return ""
 }
 
 // description returns what a program calls itself in its version resource.
 func (d *details) description(exe string) string {
-	if exe == "" {
-		return ""
+	const longest, most = 60, 2000
+	text, known := d.descriptions[exe]
+	if known {
+		return text
 	}
-	text, ok := d.descriptions[exe]
-	if !ok {
-		text = redact.Clip(fileDescription(exe), 60)
-		d.descriptions[exe] = text
+	if onLocalDrive(exe) {
+		text = redact.Clip(fileDescription(exe), longest)
 	}
+	if len(d.descriptions) >= most {
+		clear(d.descriptions)
+	}
+	d.descriptions[exe] = text
 	return text
 }
 
 func fileDescription(exe string) string {
-	path := uintptr(unsafe.Pointer(winapi.UTF16(exe)))
-	size, _, _ := versionSize.Call(path, 0)
+	path := winapi.UTF16(exe)
+	size, _, _ := versionSize.Call(uintptr(unsafe.Pointer(path)), 0)
 	if size == 0 || size > 1<<20 {
 		return ""
 	}
 	info := make([]byte, size)
-	if r, _, _ := versionInfo.Call(path, 0, size, uintptr(unsafe.Pointer(&info[0]))); r == 0 {
+	if r, _, _ := versionInfo.Call(uintptr(unsafe.Pointer(path)), 0, size, uintptr(unsafe.Pointer(&info[0]))); r == 0 {
 		return ""
 	}
 	lookup := func(name string) (value unsafe.Pointer, length uint32) {
@@ -182,8 +199,8 @@ func (m memory) read(address uintptr, b []byte) bool {
 }
 
 // readBlock reads the command line, folder and Claude Code session of a
-// process that this person may look into; for others it returns nothing. No
-// other part of the environment is kept.
+// process that this person may look into; for others it returns nothing. The
+// session is the only thing it takes from the environment.
 func readBlock(pid uint32) (b block) {
 	const queryLimited, vmRead = 0x1000, 0x10
 	h, err := syscall.OpenProcess(queryLimited|vmRead, false, pid)

@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -27,43 +29,67 @@ func startTrace(dir string) bool {
 		log.Printf("network trace: %v", err)
 		return false
 	}
-	return winapi.RunElevated(self, "--trace-network", "--dir="+dir)
+	return winapi.RunElevated(self, "--trace-network="+dir)
 }
 
 // traceNetwork is what the copy does.
 func traceNetwork(dir string) error {
+	const mostFailures = 5 // in a row; the recorder can be slow to answer
 	c, err := recorder.ReadConnection(dir)
 	if err != nil {
 		return err
 	}
+	to := newReceiver(c)
 	t, err := nettrace.Start()
 	if err != nil {
-		return err
+		return errors.Join(err, to.report(recorder.NetworkReport{Error: err.Error()}))
 	}
 	defer t.Stop()
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	for range time.Tick(time.Second) {
-		if !report(client, c, t.Take()) {
-			return nil
+	second := time.NewTicker(time.Second)
+	defer second.Stop()
+	for failures := 0; failures < mostFailures; {
+		select {
+		case <-t.Ended():
+			return to.report(recorder.NetworkReport{Error: "another program has ended the network trace"})
+		case <-second.C:
+		}
+		if to.report(recorder.NetworkReport{Bytes: t.Take()}) == nil {
+			failures = 0
+		} else {
+			failures++
 		}
 	}
 	return nil
 }
 
-func report(client *http.Client, c recorder.Connection, counted map[uint32]uint64) bool {
-	body, err := json.Marshal(counted)
+// receiver is the recorder that wants to know.
+type receiver struct {
+	recorder.Connection
+	client *http.Client
+}
+
+func newReceiver(c recorder.Connection) *receiver {
+	const patience = 10 * time.Second
+	return &receiver{c, &http.Client{Timeout: patience, Transport: &http.Transport{Proxy: nil}}}
+}
+
+func (to *receiver) report(r recorder.NetworkReport) error {
+	body, err := json.Marshal(r)
 	if err != nil {
-		return false
+		return err
 	}
-	q, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+c.Port+"/api/network", bytes.NewReader(body))
+	q, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/network", to.Port), bytes.NewReader(body))
 	if err != nil {
-		return false
+		return err
 	}
-	q.Header.Set(recorder.KeyHeader, c.Key)
-	answer, err := client.Do(q)
+	q.Header.Set(recorder.KeyHeader, to.Key)
+	answer, err := to.client.Do(q)
 	if err != nil {
-		return false
+		return err
 	}
-	answer.Body.Close()
-	return answer.StatusCode == http.StatusNoContent
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return errors.New(answer.Status)
+	}
+	return nil
 }

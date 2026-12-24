@@ -57,11 +57,53 @@ func TestLayouts(t *testing.T) {
 	}
 }
 
+func TestLength(t *testing.T) {
+	s := New()
+	started := time.Now()
+	if x := s.Sample(time.Now()); x.Length != 0 || len(x.Fresh) == 0 || len(x.Totals) != history.WinDiskBusy+1 {
+		t.Errorf("the first sample: %d ms, %d processes, totals %v", x.Length, len(x.Fresh), x.Totals)
+	}
+	time.Sleep(200 * time.Millisecond)
+	x := s.Sample(time.Now())
+	if passed := time.Since(started).Milliseconds(); x.Length < 190 || x.Length > passed+50 {
+		t.Errorf("%d ms, but %d have passed", x.Length, passed)
+	}
+}
+
+func TestDiskWork(t *testing.T) {
+	const second, mb = 1e7, 1 << 20
+	for name, c := range map[string]struct {
+		before, after diskPerformance
+		moved         uint64
+		busy          float64
+		read          int64
+	}{
+		"a new one":      {diskPerformance{}, diskPerformance{at: 9 * second, read: 5 * mb}, 0, 0, 0},
+		"half busy":      {diskPerformance{at: second, read: 5 * mb}, diskPerformance{at: 3 * second, idle: second, read: 9 * mb, written: mb}, 5 * mb, .5, 2 << 10},
+		"after a night":  {diskPerformance{at: second}, diskPerformance{at: 30_000 * second, idle: 2 * second}, 0, 0, 0},
+		"counters reset": {diskPerformance{at: second, idle: second, read: 9 * mb}, diskPerformance{at: 3 * second}, 0, 0, 0},
+	} {
+		d := &disk{last: c.before}
+		moved, busy := d.update(&c.after, 2000)
+		if moved != c.moved || math.Abs(busy-c.busy) > .001 || d.Read != c.read {
+			t.Errorf("%s: moved %d, busy %.3f, read %d KB/s", name, moved, busy, d.Read)
+		}
+	}
+}
+
+func TestLocalDrives(t *testing.T) {
+	for path, want := range map[string]bool{os.Getenv("SystemRoot"): true, `\\server\share\x.exe`: false, `\Device\Mup\server\x.exe`: false, "": false} {
+		if got := onLocalDrive(path); got != want {
+			t.Errorf("%q: %v", path, got)
+		}
+	}
+}
+
 func TestMachine(t *testing.T) {
 	s := New()
-	s.Sample(1000)
+	s.Sample(time.Now())
 	time.Sleep(300 * time.Millisecond)
-	s.Sample(300)
+	s.Sample(time.Now())
 	m := s.Machine()
 	// The figures are added up here so that Windows need not list all
 	// processes twice. This is the call that would.
@@ -101,7 +143,7 @@ func TestMachine(t *testing.T) {
 func TestThisProcess(t *testing.T) {
 	t.Setenv(session.EnvVar, "")
 	s := New()
-	s.Sample(1000)
+	s.Sample(time.Now())
 	p := s.Procs()[uint32(os.Getpid())]
 	if p == nil {
 		t.Fatal("not found")
@@ -115,51 +157,60 @@ func TestThisProcess(t *testing.T) {
 
 func TestLoadOfEachThread(t *testing.T) {
 	s := New()
-	s.Sample(1000)
-	if s.Threads() != nil {
-		t.Error("threads are measured although nobody asked")
-	}
-	s.WatchThreads(true)
-	s.Sample(1000)
+	s.Sample(time.Now())
 	busyUntil := time.Now().Add(400 * time.Millisecond)
 	go func() {
 		for time.Now().Before(busyUntil) {
 		}
 	}()
 	time.Sleep(420 * time.Millisecond)
-	totals, _ := s.Sample(420)
-	loads := s.Threads()
-	if len(loads) != runtime.NumCPU() {
-		t.Fatalf("%d threads, want %d: %v", len(loads), runtime.NumCPU(), loads)
+	x := s.Sample(time.Now())
+	if len(x.Threads) != runtime.NumCPU() {
+		t.Fatalf("%d threads, want %d: %v", len(x.Threads), runtime.NumCPU(), x.Threads)
 	}
 	sum := 0
-	for _, x := range loads {
-		if x < 0 || x > 100 {
-			t.Errorf("unlikely load: %v", loads)
+	for _, load := range x.Threads {
+		if load < 0 || load > 100 {
+			t.Errorf("unlikely load: %v", x.Threads)
 		}
-		sum += x
+		sum += load
 	}
-	machine := float64(totals[history.WinCPU]) / 420_000 * 100 / float64(totals[history.WinThreads])
-	if mean := float64(sum) / float64(len(loads)); mean == 0 || math.Abs(mean-machine) > 12 {
+	machine := float64(x.Totals[history.WinCPU]) / float64(x.Length) / 1000 * 100 / float64(x.Totals[history.WinThreads])
+	if mean := float64(sum) / float64(len(x.Threads)); mean == 0 || math.Abs(mean-machine) > 12 {
 		t.Errorf("threads average %.1f %%, the machine %.1f %%", mean, machine)
 	}
-	s.WatchThreads(false)
-	s.Sample(1000)
-	if s.Threads() != nil {
-		t.Error("threads are still measured")
+}
+
+// Without the counters the plain busy time has to do.
+func TestWithoutCounters(t *testing.T) {
+	var q query
+	pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&q)))
+	for name, m := range map[string]cpuMeter{"none can be read": {factor: 1}, "this one is missing": {factor: 1, query: q}} {
+		m.sample()
+		time.Sleep(50 * time.Millisecond)
+		if used, threads := m.sample(); used == 0 || threads != nil || m.factor != 1 || m.clock() != 0 {
+			t.Errorf("%s: %d µs, threads %v, factor %v", name, used, threads, m.factor)
+		}
 	}
 }
 
 func BenchmarkSample(b *testing.B) {
 	s := New()
 	for b.Loop() {
-		s.Sample(1000)
+		s.Sample(time.Now())
+	}
+}
+
+func BenchmarkRefreshDisks(b *testing.B) {
+	var d disks
+	for b.Loop() {
+		d.refresh()
 	}
 }
 
 func BenchmarkMachine(b *testing.B) {
 	s := New()
-	s.Sample(1000)
+	s.Sample(time.Now())
 	for b.Loop() {
 		s.Machine()
 	}

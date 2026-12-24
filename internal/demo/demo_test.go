@@ -28,7 +28,7 @@ func (a api) call(method, path string, body, answer any) {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	q, err := http.NewRequest(method, "http://127.0.0.1:"+a.c.Port+path, bytes.NewReader(b))
+	q, err := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", a.c.Port, path), bytes.NewReader(b))
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -50,6 +50,11 @@ func (a api) call(method, path string, body, answer any) {
 type group struct {
 	K, Name, Sub, Side string
 	V                  [6][]float64
+}
+
+type thread struct {
+	End   int64
+	Loads []int
 }
 
 type table struct {
@@ -92,7 +97,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 		<-done
 		stopServing()
 		r.Close()
-		if left, _ := filepath.Glob(filepath.Join(dir, "history", "*.live")); len(left) > 0 {
+		if left, _ := filepath.Glob(filepath.Join(dir, "history", "*_live.seg")); len(left) > 0 {
 			t.Errorf("unfinished files: %v", left)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "connect.json")); err == nil {
@@ -111,8 +116,8 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 			}
 		}
 		Now struct {
-			Cores []int
-			Proc  *struct{ Threads int }
+			Threads thread
+			Proc    *struct{ Threads int }
 		}
 	}{}
 	for tries := 0; live.View.Last < now.UnixMilli(); tries++ { // until the past is written
@@ -165,6 +170,9 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 				t.Errorf("no %q event", k)
 			}
 		}
+		if n := len(s.Events); n > 25 {
+			t.Errorf("%d events would hide the interesting ones", n)
+		}
 		if e := found["oom"]; e.Name != "Fix the checkout total" {
 			t.Errorf("out of memory because of %q", e.Name)
 		}
@@ -173,9 +181,17 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	t.Run("now", func(t *testing.T) {
 		key := "Ubuntu|s:" + sessionCheckout
 		live.View = table{}
-		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=0&cores=1&key=%s", key), nil, &live)
-		if len(live.Now.Cores) != threads || live.Members.Total == 0 || len(live.Members.Procs) == 0 || !live.Members.Procs[0].Live {
+		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=0&threads=1&key=%s", key), nil, &live)
+		if len(live.Now.Threads.Loads) != threads || live.Members.Total == 0 || len(live.Members.Procs) == 0 || !live.Members.Procs[0].Live {
 			t.Errorf("answer %+v", live)
+		}
+	})
+
+	t.Run("the last minute of each thread", func(t *testing.T) {
+		var ticks []thread
+		a.call(http.MethodGet, "/api/threads", nil, &ticks)
+		if len(ticks) < 30 || len(ticks[0].Loads) != threads || now.UnixMilli()-ticks[0].End < 60_000 {
+			t.Errorf("%d ticks: %+v", len(ticks), ticks)
 		}
 	})
 
@@ -185,7 +201,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 			Kept  int
 		}
 		var list, stopped answer
-		request := map[string]any{"key": "win|p:weather-app"}
+		request := map[string]any{"key": "@win|p:weather-app"}
 		a.call(http.MethodPost, "/api/stop", request, &list)
 		if len(list.Procs) != 1 {
 			t.Fatalf("would stop %+v", list)

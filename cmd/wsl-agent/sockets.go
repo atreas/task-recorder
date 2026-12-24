@@ -81,7 +81,7 @@ func (k *sockets) findOwners(s *sampler, unknown map[uint32]lost) {
 	}
 	k.lastLook = now
 	var likely, rest []*proc
-	for _, p := range s.procs {
+	for _, p := range s.running {
 		if p.active || p.ownsSockets {
 			likely = append(likely, p)
 		} else {
@@ -94,7 +94,7 @@ func (k *sockets) findOwners(s *sampler, unknown map[uint32]lost) {
 		}
 		return cmp.Compare(b.pending.CPU, a.pending.CPU)
 	})
-	k.search(likely, unknown)
+	k.search(s.root, likely, unknown)
 	for _, x := range unknown {
 		x.tried = true
 	}
@@ -102,7 +102,7 @@ func (k *sockets) findOwners(s *sampler, unknown map[uint32]lost) {
 		return
 	}
 	k.lastSearch = s.tick
-	k.search(rest, unknown)
+	k.search(s.root, rest, unknown)
 	for _, x := range unknown { // it belongs to another distro
 		x.counted, x.retry, x.tried = x.total, s.tick+forgetAfter, false
 	}
@@ -117,13 +117,13 @@ func btoi(b bool) int {
 
 // search gives the connections in unknown to the processes that have them
 // open, and stops once all are found.
-func (k *sockets) search(procs []*proc, unknown map[uint32]lost) {
+func (k *sockets) search(root string, procs []*proc, unknown map[uint32]lost) {
 	for _, p := range procs {
 		if len(unknown) == 0 {
 			return
 		}
 		p.ownsSockets = false
-		k.eachSocket(p.pid, func(inode uint32) {
+		k.eachSocket(root, p.pid, func(inode uint32) {
 			p.ownsSockets = true
 			if x, ok := unknown[inode]; ok {
 				p.pending.Net += x.total - x.counted
@@ -135,8 +135,8 @@ func (k *sockets) search(procs []*proc, unknown map[uint32]lost) {
 }
 
 // eachSocket calls f with the inode of every socket that a process has open.
-func (k *sockets) eachSocket(pid int, f func(inode uint32)) {
-	dir, err := syscall.Open("/proc/"+strconv.Itoa(pid)+"/fd", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+func (k *sockets) eachSocket(root string, pid int, f func(inode uint32)) {
+	dir, err := syscall.Open(root+"/"+strconv.Itoa(pid)+"/fd", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return
 	}

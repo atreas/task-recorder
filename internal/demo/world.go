@@ -29,6 +29,7 @@ const (
 // takes the commands for its WSL side.
 type World struct {
 	now, start time.Time // between them lies the made-up past
+	booted     time.Time // when WSL started
 
 	mu       sync.Mutex
 	windows  side
@@ -39,12 +40,12 @@ type World struct {
 	inside   load    // what WSL does as a whole
 	counters agentproto.VM
 	oomSeen  bool
-	watched  bool
 }
 
 // NewWorld makes a PC whose past ends now.
 func NewWorld(now time.Time) *World {
 	w := &World{now: now, start: now.Add(-past), procs: map[uint32]*process.Proc{}}
+	w.booted = w.start.Add(-time.Hour)
 	w.windows = side{programs: windowsPrograms(), running: map[uint32]bool{}, at: w.start}
 	w.wsl = side{programs: wslPrograms(), running: map[uint32]bool{}, at: w.start}
 	return w
@@ -103,19 +104,19 @@ func noise(seed uint64, t, period time.Duration) float64 {
 
 // ---- Windows
 
-// Sample moves the Windows side on by length ms.
-func (w *World) Sample(length int64) (totals []uint64, gone []*process.Proc) {
+// Sample moves the Windows side on.
+func (w *World) Sample(now time.Time) *winsample.Sample {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.windows.at = w.windows.at.Add(time.Duration(length) * time.Millisecond)
-	t, seconds := w.windows.at.Sub(w.now), float64(length)/1000
+	result := &winsample.Sample{Length: now.Sub(w.windows.at).Milliseconds()}
+	w.windows.at = now
+	t, seconds := now.Sub(w.now), float64(result.Length)/1000
 	sum := load{threads: .35, memory: 3100, disk: .4 * noise(1, t, 4*time.Second)} // Windows itself
-	var fresh []*process.Proc
 	for _, x := range w.windows.programs {
 		p := w.procs[x.pid]
 		if !x.alive(t) {
 			if p != nil {
-				gone = append(gone, p)
+				result.Gone = append(result.Gone, p)
 				delete(w.procs, x.pid)
 			}
 			continue
@@ -124,7 +125,7 @@ func (w *World) Sample(length int64) (totals []uint64, gone []*process.Proc) {
 			p = x.start(w.now)
 			p.Parent = w.procs[x.ppid]
 			w.procs[x.pid] = p
-			fresh = append(fresh, p)
+			result.Fresh = append(result.Fresh, p)
 		}
 		l := x.at(t)
 		if x.vm {
@@ -133,10 +134,9 @@ func (w *World) Sample(length int64) (totals []uint64, gone []*process.Proc) {
 		sum.add(l)
 		l.record(p, seconds)
 	}
-	process.ClassifyAll(fresh, false)
 	w.cpu = min(1, sum.threads/threads)
 	w.diskBusy = min(1, sum.disk/420)
-	return []uint64{
+	result.Totals = []uint64{
 		history.WinCPU:      uint64(w.cpu * threads * seconds * 1e6),
 		history.WinMem:      uint64(sum.memory * 1024),
 		history.WinDisk:     uint64(sum.disk * seconds * 1e6),
@@ -144,7 +144,12 @@ func (w *World) Sample(length int64) (totals []uint64, gone []*process.Proc) {
 		history.WinMemTotal: totalMB * 1024,
 		history.WinThreads:  threads,
 		history.WinDiskBusy: uint64(w.diskBusy * 10_000),
-	}, gone
+	}
+	for i := range threads {
+		share := w.cpu * 2 * noise(uint64(100+i), t, 5*time.Second)
+		result.Threads = append(result.Threads, int(100*min(1, share)))
+	}
+	return result
 }
 
 // vmFromOutside is the virtual machine as Windows sees it. It never gives
@@ -169,15 +174,6 @@ func (l load) record(p *process.Proc, seconds float64) {
 // Procs returns the processes on the Windows side.
 func (w *World) Procs() map[uint32]*process.Proc { return w.procs }
 
-// All yields them for the history.
-func (w *World) All(yield func(*history.Tracked) bool) {
-	for _, p := range w.procs {
-		if !yield(&p.Tracked) {
-			return
-		}
-	}
-}
-
 // Machine describes the hardware.
 func (w *World) Machine() winsample.Machine {
 	w.mu.Lock()
@@ -195,30 +191,6 @@ func (w *World) Machine() winsample.Machine {
 		Adapters: []winsample.Adapter{{Name: "Ethernet", Speed: 1_000_000, In: int64(3000 * noise(5, t, 6*time.Second)), Out: int64(500 * noise(6, t, 6*time.Second))}},
 	}
 }
-
-// WatchThreads turns the load of each thread on or off.
-func (w *World) WatchThreads(on bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.watched = on
-}
-
-// Threads spreads the load over the threads.
-func (w *World) Threads() []int {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.watched {
-		return nil
-	}
-	loads := make([]int, threads)
-	for i := range loads {
-		loads[i] = int(100 * min(1, w.cpu*2*noise(uint64(100+i), time.Since(w.now), 5*time.Second)))
-	}
-	return loads
-}
-
-// DiskBusy is the share of time that the disk works.
-func (w *World) DiskBusy() float64 { return w.diskBusy }
 
 // CPUFactor is 1: the made-up processor always runs at its rated speed.
 func (w *World) CPUFactor() float64 { return 1 }
@@ -245,16 +217,19 @@ func (s *side) stop(pid uint32) {
 // ---- WSL
 
 // Send takes the commands that would go to the agent. Only stopping matters.
-func (w *World) Send(command string) {
+func (w *World) Send(command string) bool {
 	f := strings.Fields(command)
 	if len(f) < 2 || f[0] != agentproto.CmdStop {
-		return
+		return true
 	}
-	if pid, err := strconv.ParseUint(f[1], 10, 32); err == nil {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		w.wsl.stop(uint32(pid))
+	pid, err := strconv.ParseUint(f[1], 10, 32)
+	if err != nil {
+		return false
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wsl.stop(uint32(pid))
+	return true
 }
 
 // Close is part of recorder.Commands.
@@ -282,7 +257,7 @@ func (w *World) linux(at time.Time) (messages []any) {
 		}
 		if !w.wsl.running[x.pid] {
 			w.wsl.running[x.pid] = true
-			messages = append(messages, x.introduce(w.now))
+			messages = append(messages, x.introduce(w.now.Sub(w.booted)))
 		}
 		l := x.at(t)
 		inside.add(l)
@@ -293,7 +268,7 @@ func (w *World) linux(at time.Time) (messages []any) {
 		w.oomSeen = true
 		messages = append(messages, agentproto.OOM{Name: "chrome", Mem: 412 << 10})
 	}
-	messages = append(messages, w.vmCounters(inside, seconds), agentproto.Frame{Time: at.UnixMilli(), Others: len(w.wsl.running)})
+	messages = append(messages, w.vmCounters(inside, seconds), agentproto.Frame{Time: at.Sub(w.booted).Milliseconds()})
 	return messages
 }
 

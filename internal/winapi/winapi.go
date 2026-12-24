@@ -6,6 +6,7 @@
 package winapi
 
 import (
+	"context"
 	"encoding/binary"
 	"os/exec"
 	"path/filepath"
@@ -63,10 +64,11 @@ func SystemFile(name string) string {
 	return filepath.Join(syscall.UTF16ToString(buf[:n]), name)
 }
 
-// Hidden prepares a console program so that it shows no window.
-func Hidden(path string, args ...string) *exec.Cmd {
+// Hidden prepares a console program so that it shows no window. It is killed
+// when ctx ends.
+func Hidden(ctx context.Context, path string, args ...string) *exec.Cmd {
 	const createNoWindow = 0x08000000
-	c := exec.Command(path, args...)
+	c := exec.CommandContext(ctx, path, args...)
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	return c
 }
@@ -75,11 +77,12 @@ func Hidden(path string, args ...string) *exec.Cmd {
 // asks the person. It returns false if they say no.
 func RunElevated(path string, args ...string) bool {
 	const hide, lowestSuccess = 0, 33
-	for i, a := range args {
-		args[i] = syscall.EscapeArg(a)
+	var line []string
+	for _, a := range args {
+		line = append(line, syscall.EscapeArg(a))
 	}
 	r, _, _ := Shell32.NewProc("ShellExecuteW").Call(0, uintptr(unsafe.Pointer(UTF16("runas"))), uintptr(unsafe.Pointer(UTF16(path))),
-		uintptr(unsafe.Pointer(UTF16(strings.Join(args, " ")))), 0, hide)
+		uintptr(unsafe.Pointer(UTF16(strings.Join(line, " ")))), 0, hide)
 	return r >= lowestSuccess
 }
 

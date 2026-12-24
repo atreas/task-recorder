@@ -1,6 +1,10 @@
 package process
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/atreas/task-recorder/internal/history"
+)
 
 // folderName names a project by its folder. A git worktree is named together
 // with the folder that holds the worktrees: "fix-login (shop)".
@@ -27,7 +31,7 @@ func worktreesOf(folder string) (project string, ok bool) {
 
 // Project names the project that p works on, or returns "".
 func (p *Proc) Project() string {
-	if p.Source == "win" {
+	if p.Source == history.Windows {
 		return folderName(p.Cwd)
 	}
 	return linuxProject(p.Cwd, p.GitRoot)

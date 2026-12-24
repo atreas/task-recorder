@@ -2,14 +2,16 @@ package history
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // File names are <source>_<start>_<end><suffix>, with times in Unix ms. A
@@ -17,9 +19,13 @@ import (
 const (
 	fullSuffix   = ".raw.gz"
 	minuteSuffix = ".min.gz"
-	liveSuffix   = "live.seg"
+	liveSuffix   = "_live.seg"
 	tempSuffix   = ".tmp"
 )
+
+// WSL allows these characters in the name of a distro. The numbers are taken
+// from the end, so an underscore in the name does no harm.
+var fileName = regexp.MustCompile(`^([\w.@-]+)_(\d{1,15})(?:_(\d{1,15})(\.raw\.gz|\.min\.gz)|_live\.seg)$`)
 
 // file is one segment on disk.
 type file struct {
@@ -30,43 +36,29 @@ type file struct {
 	minute     bool // the copy at one-minute resolution
 }
 
-// hour identifies the stretch of time that the forms of one segment share.
-func (f *file) hour() string { return f.source + strconv.FormatInt(f.start, 10) }
-
-// SourceName turns the name of a distro into one that is safe in a file name.
-func SourceName(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
-			return r
-		}
-		return '-'
-	}, s)
+// segmentID is what the forms of one segment have in common.
+type segmentID struct {
+	source string
+	start  int64
 }
 
-func livePath(dir, source string, start int64) string {
-	return filepath.Join(dir, fmt.Sprintf("%s_%d_%s", SourceName(source), start, liveSuffix))
+func (f *file) segment() segmentID { return segmentID{f.source, f.start} }
+
+// latest is when the file ends, or when it has to at the latest.
+func (f *file) latest() int64 { return cmp.Or(f.end, f.start+segmentLength) }
+
+func (id segmentID) livePath(dir string) string {
+	return filepath.Join(dir, fmt.Sprintf("%s_%d%s", id.source, id.start, liveSuffix))
 }
 
 func parseFile(path string) (f file, ok bool) {
-	name := filepath.Base(path)
-	f.path = path
-	rest, full := strings.CutSuffix(name, fullSuffix)
-	if !full {
-		if rest, f.minute = strings.CutSuffix(name, minuteSuffix); !f.minute {
-			rest = name
-		}
+	m := fileName.FindStringSubmatch(filepath.Base(path))
+	if m == nil {
+		return file{}, false
 	}
-	parts := strings.Split(rest, "_")
-	if len(parts) != 3 {
-		return f, false
-	}
-	f.source = parts[0]
-	f.start, _ = strconv.ParseInt(parts[1], 10, 64)
-	if !full && !f.minute {
-		return f, parts[2] == liveSuffix && f.start > 0
-	}
-	f.end, _ = strconv.ParseInt(parts[2], 10, 64)
-	return f, f.start > 0 && f.end > 0
+	start, _ := strconv.ParseInt(m[2], 10, 64)
+	end, _ := strconv.ParseInt(m[3], 10, 64)
+	return file{source: m[1], start: start, end: end, path: path, minute: m[4] == minuteSuffix}, true
 }
 
 // list returns every segment in dir, oldest first.
@@ -83,7 +75,7 @@ func list(dir string) []file {
 		}
 		files = append(files, f)
 	}
-	slices.SortFunc(files, func(a, b file) int { return int(a.start - b.start) })
+	slices.SortStableFunc(files, func(a, b file) int { return cmp.Compare(a.start, b.start) })
 	return files
 }
 
@@ -116,12 +108,12 @@ func finish(path string) error {
 	if err != nil {
 		return err
 	}
-	end, _ := rollup(raw, io.Discard)
+	end, _ := rollup(f.source, raw, io.Discard)
 	if end == 0 { // it holds nothing
 		return os.Remove(path)
 	}
 	base := filepath.Join(filepath.Dir(path), fmt.Sprintf("%s_%d_%d", f.source, f.start, end))
-	err = compress(base+minuteSuffix, func(w io.Writer) error { _, err := rollup(raw, w); return err })
+	err = compress(base+minuteSuffix, func(w io.Writer) error { _, err := rollup(f.source, raw, w); return err })
 	if err != nil {
 		return err
 	}
@@ -129,8 +121,8 @@ func finish(path string) error {
 	if err != nil {
 		return err
 	}
-	// A reader or a virus scanner can hold on to the file for a moment. Now
-	// that the full copy exists it is ignored, and prune removes it.
+	// A reader or a virus scanner can hold on to the file for a moment. It is
+	// ignored now that the full copy exists, and the next tidy tries again.
 	_ = os.Remove(path)
 	return nil
 }
@@ -138,20 +130,18 @@ func finish(path string) error {
 // compress writes a gzipped file under a temporary name first, so that a
 // half-written one is never mistaken for a segment.
 func compress(path string, fill func(io.Writer) error) error {
-	f, err := os.OpenFile(path+tempSuffix, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	temporary := path + tempSuffix
+	f, err := os.OpenFile(temporary, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	z, _ := gzip.NewWriterLevel(f, 5) // the level is valid, so there is no error
-	err = fill(z)
-	if e := z.Close(); err == nil {
-		err = e
-	}
-	if e := f.Close(); err == nil {
-		err = e
+	err = errors.Join(fill(z), z.Close(), f.Sync(), f.Close())
+	if err == nil {
+		err = os.Rename(temporary, path)
 	}
 	if err != nil {
-		return err
+		os.Remove(temporary)
 	}
-	return os.Rename(path+tempSuffix, path)
+	return err
 }

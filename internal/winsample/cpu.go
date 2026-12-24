@@ -20,16 +20,14 @@ var (
 	pdh           = syscall.NewLazyDLL("pdh.dll")
 	pdhOpen       = pdh.NewProc("PdhOpenQueryW")
 	pdhAdd        = pdh.NewProc("PdhAddEnglishCounterW")
-	pdhRemove     = pdh.NewProc("PdhRemoveCounter")
 	pdhCollect    = pdh.NewProc("PdhCollectQueryData")
 	pdhValue      = pdh.NewProc("PdhGetFormattedCounterValue")
 	pdhValueArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
 )
 
 const (
-	counterUtility  = `\Processor Information(_Total)\% Processor Utility`
+	counterUtility  = `\Processor Information(*)\% Processor Utility` // of each thread and in total
 	counterClock    = `\Processor Information(_Total)\% Processor Performance`
-	counterThreads  = `\Processor Information(*)\% Processor Utility`
 	formatDouble    = 0x200
 	formatUncapped  = 0x8000
 	pdhMoreData     = 0x800007D2
@@ -62,13 +60,12 @@ func (c counter) value() (v float64, ok bool) {
 
 // cpuMeter measures the processor as Task Manager does: not as plain busy
 // time, but counting a core that runs above its base clock for more, and one
-// that is slowed down for less. Windows offers that figure only for the whole
-// machine, so it is turned into a factor for the processes.
+// that is slowed down for less. Windows does not offer that figure for
+// processes, so the one for the whole machine is turned into a factor for them.
 type cpuMeter struct {
 	query               query
 	utility, clockShare counter
-	perThread           counter // 0 while nobody wants to see it
-	items               []byte
+	items               []byte // what utility says
 	baseMHz             int
 	factor              float64
 	lastAll, lastBusy   uint64 // µs
@@ -85,14 +82,15 @@ func newCPUMeter() cpuMeter {
 	return m
 }
 
-// sample returns the CPU time used since the last call in adjusted µs.
-func (m *cpuMeter) sample() uint64 {
+// sample returns the CPU time used since the last call in adjusted µs, and the
+// load of each thread in percent, or nil if that is not known.
+func (m *cpuMeter) sample() (used uint64, threads []int) {
 	var idle, kernel, user uint64 // 100 ns; kernel includes idle
 	systemTimes.Call(uintptr(unsafe.Pointer(&idle)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user)))
 	utility := 0.0
 	if m.query != 0 {
 		if r, _, _ := pdhCollect.Call(uintptr(m.query)); r == 0 {
-			utility, _ = m.utility.value()
+			utility, threads = m.loads()
 		}
 	}
 	all, busy := (kernel+user)/hundredNs, (kernel+user-idle)/hundredNs
@@ -101,7 +99,7 @@ func (m *cpuMeter) sample() uint64 {
 		m.factor = factor(utility/100, float64(sinceBusy)/float64(sinceAll), m.factor)
 	}
 	m.lastAll, m.lastBusy = all, busy
-	return m.adjust(sinceBusy)
+	return m.adjust(sinceBusy), threads
 }
 
 func (m *cpuMeter) adjust(us uint64) uint64 { return uint64(float64(us) * m.factor) }
@@ -134,17 +132,6 @@ func baseClock() int {
 	return int(mhz)
 }
 
-func (m *cpuMeter) watchThreads(on bool) {
-	switch {
-	case m.query == 0 || on == (m.perThread != 0):
-	case on:
-		m.perThread = m.query.add(counterThreads)
-	default:
-		pdhRemove.Call(uintptr(m.perThread))
-		m.perThread, m.items = 0, nil
-	}
-}
-
 // counterItem is PDH_FMT_COUNTERVALUE_ITEM_W with a double.
 type counterItem struct {
 	name   *uint16
@@ -152,39 +139,33 @@ type counterItem struct {
 	value  float64
 }
 
-// threads returns the load of every logical processor in percent, never over
-// 100 as in Task Manager. It is nil until two samples have been taken.
-func (m *cpuMeter) threads() []int {
-	if m.perThread == 0 {
-		return nil
-	}
-	items, ok := m.readThreads()
-	if !ok {
-		return nil
-	}
+// loads returns the load of the whole machine in percent, which can be over
+// 100, and of each thread, which never is, as in Task Manager. They are 0 and
+// nil until the counter has been collected twice.
+func (m *cpuMeter) loads() (all float64, threads []int) {
 	type load struct{ group, number, percent int }
 	var loads []load
-	for i := range items {
-		group, number, ok := threadName(winText(items[i].name))
-		if !ok {
-			continue // a total
+	for _, x := range m.readUtility() {
+		if x.status > lastValidStatus {
+			return 0, nil
 		}
-		if items[i].status > lastValidStatus {
-			return nil
+		name := winText(x.name)
+		if group, number, ok := threadName(name); ok {
+			loads = append(loads, load{group, number, int(math.Round(min(100, max(0, x.value))))})
+		} else if name == wholeMachine {
+			all = x.value
 		}
-		loads = append(loads, load{group, number, int(math.Round(min(100, max(0, items[i].value))))})
 	}
 	slices.SortFunc(loads, func(a, b load) int { return cmp.Or(a.group-b.group, a.number-b.number) })
-	percent := make([]int, len(loads))
-	for i, x := range loads {
-		percent[i] = x.percent
+	for _, x := range loads {
+		threads = append(threads, x.percent)
 	}
-	return percent
+	return all, threads
 }
 
-// readThreads returns one item for each instance of the counter. Their names
-// lie behind them in the same buffer.
-func (m *cpuMeter) readThreads() ([]counterItem, bool) {
+// readUtility returns one item for each instance of the counter, or nil. Their
+// names lie behind them in the same buffer.
+func (m *cpuMeter) readUtility() []counterItem {
 	const largest = 1 << 20
 	for {
 		size, count := uint32(len(m.items)), uint32(0)
@@ -192,12 +173,12 @@ func (m *cpuMeter) readThreads() ([]counterItem, bool) {
 		if size > 0 {
 			first = unsafe.Pointer(&m.items[0])
 		}
-		r, _, _ := pdhValueArray.Call(uintptr(m.perThread), formatDouble|formatUncapped, uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&count)), uintptr(first))
+		r, _, _ := pdhValueArray.Call(uintptr(m.utility), formatDouble|formatUncapped, uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&count)), uintptr(first))
 		switch {
 		case r == 0 && first != nil:
-			return unsafe.Slice((*counterItem)(first), count), true
+			return unsafe.Slice((*counterItem)(first), count)
 		case uint32(r) != pdhMoreData || size == 0 || size > largest:
-			return nil, false
+			return nil
 		}
 		m.items = make([]byte, size)
 	}
@@ -212,8 +193,11 @@ func winText(p *uint16) string {
 	return syscall.UTF16ToString(unsafe.Slice(p, n))
 }
 
-// threadName takes an instance name like "0,17" apart. Totals are called
-// "0,_Total" and "_Total".
+// wholeMachine is the instance of a counter that is about everything.
+const wholeMachine = "_Total"
+
+// threadName takes an instance name like "0,17" apart. "0,_Total" is not the
+// name of a thread, and neither is wholeMachine.
 func threadName(s string) (group, number int, ok bool) {
 	g, n, found := strings.Cut(s, ",")
 	group, err1 := strconv.Atoi(g)

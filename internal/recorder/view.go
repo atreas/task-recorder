@@ -5,6 +5,7 @@ package recorder
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"runtime/debug"
 	"slices"
@@ -53,21 +54,13 @@ type values []float64
 // that never came up is nil.
 type figures [history.NumMetrics]values
 
-func (f *figures) at(m history.Metric, step int) float64 {
-	if f == nil || f[m] == nil {
-		return 0
+// add adds the metrics that make a group stand out. f has all of them.
+func (f *figures) add(o *figures) {
+	for m := range history.NumScored {
+		for i, x := range o[m] {
+			f[m][i] += x
+		}
 	}
-	return f[m][step]
-}
-
-func (f *figures) scale(m history.Metric, step int, by float64) {
-	if f[m] != nil {
-		f[m][step] *= by
-	}
-}
-
-func (f *figures) set(m history.Metric, step int, x float64) {
-	f[m][step] = x
 }
 
 // noticeable says whether anything in it would show up as more than zero.
@@ -93,7 +86,16 @@ func newFigures(steps int) figures {
 	return f
 }
 
-// The part of a row that does not change. It is only sent once.
+// row is one line of a table: an app, a program or a process.
+type row struct {
+	Key string `json:"k"`
+	*identity
+	Values figures `json:"v"`
+	Live   bool    `json:"live,omitempty"` // whether a process inside a group still runs
+}
+
+// identity is the part of a row that hardly ever changes. The window gets it
+// once, and again with a new name; see introduce.
 type identity struct {
 	Name    string `json:"name"`
 	About   string `json:"sub"`
@@ -101,13 +103,16 @@ type identity struct {
 	Note    string `json:"note"`
 	Exe     string `json:"exe"` // for the icon
 	Program string `json:"prog"`
+	*particulars
 }
 
-// row is one line of the table: an app, a program or a process.
-type row struct {
-	Key string `json:"k"`
-	*identity
-	Values figures `json:"v"`
+// particulars are only sent for a process inside a group.
+type particulars struct {
+	PID     uint32 `json:"pid"`
+	Start   int64  `json:"start"`
+	Command string `json:"cmd"`
+	Folder  string `json:"cwd"`
+	Chain   string `json:"chain"`
 }
 
 const (
@@ -115,21 +120,46 @@ const (
 	sideWSL     = "wsl"
 )
 
-func (r *row) inWSL() bool { return r.Side == sideWSL }
-
-// seen is what the window knows already. Later answers leave it out. There is
-// one for all windows, because only one can be open.
+// seen is what the window knows already. There is one for all windows, because
+// only one can be open.
 type seen struct {
-	groups, members         map[string]bool // whose identity was sent
+	groups, members         sent
 	wantGroups, wantMembers map[string]bool // processes that keep their row, however small
 }
 
-// introduce drops the identity of a row that was sent before.
-func introduce(known map[string]bool, r *row) {
-	if known[r.Key] {
-		r.identity = nil
+func newSeen() seen {
+	return seen{wantGroups: map[string]bool{}, wantMembers: map[string]bool{}}
+}
+
+// forgetEnded drops the processes that do not run any more.
+func (s *seen) forgetEnded(alive map[string]bool) {
+	for _, want := range []map[string]bool{s.wantGroups, s.wantMembers} {
+		maps.DeleteFunc(want, func(key string, _ bool) bool { return !alive[key] })
 	}
-	known[r.Key] = true
+}
+
+// sent holds what the rows of the last answer are called.
+type sent map[string]introduction
+
+type introduction struct {
+	name, about string
+	at          int64 // the tick that brought it
+}
+
+// introduce drops the identities that the window has. A window can give up on
+// a request before the answer arrives, so having sent one is not enough: the
+// window also has to have asked for what comes after that tick. Sessions and
+// containers can get their name late, and then they are introduced again.
+func (s sent) introduce(rows []*row, after, now int64) sent {
+	next := make(sent, len(rows))
+	for _, x := range rows {
+		is := introduction{x.Name, x.About, now}
+		if was, known := s[x.Key]; known && was.at <= after && was.name == is.name && was.about == is.about {
+			is, x.identity = was, nil
+		}
+		next[x.Key] = is
+	}
+	return next
 }
 
 // mode is what the table lists.
@@ -172,7 +202,6 @@ func (r *Recorder) view(s span, m mode) *table {
 	r.viewMu.Lock()
 	defer r.viewMu.Unlock()
 	defer debug.FreeOSMemory() // a long span takes a lot, and may be asked for only once
-	r.seen.groups = map[string]bool{}
 	var only map[string]bool
 	if m == byProcess {
 		first := r.aggregate(s, m.key(), nil, true)
@@ -182,17 +211,18 @@ func (r *Recorder) view(s span, m mode) *table {
 				only[key] = true
 			}
 		}
-		r.seen.wantGroups = only
+		r.seen.wantGroups = maps.Clone(only)
 	}
-	return r.table(r.aggregate(s, m.key(), only, false), m)
+	t := r.table(r.aggregate(s, m.key(), only, false), m)
+	r.seen.groups = sent{}.introduce(t.Groups, 0, t.Last)
+	return t
 }
 
 // members reads the processes of one group.
-func (r *Recorder) members(s span, m mode, group string) *memberTable {
+func (r *Recorder) members(s span, m mode, group string) *members {
 	r.viewMu.Lock()
 	defer r.viewMu.Unlock()
 	defer debug.FreeOSMemory()
-	r.seen.members = map[string]bool{}
 	groupOf := m.key()
 	key := func(source string, d *history.Def) string {
 		if groupOf(source, d) != group {
@@ -202,8 +232,23 @@ func (r *Recorder) members(s span, m mode, group string) *memberTable {
 	}
 	first := r.aggregate(s, key, nil, true)
 	delete(first.Groups, "")
-	r.seen.wantMembers = first.Best(mostMembers)
-	return r.memberTable(r.aggregate(s, key, r.seen.wantMembers, false), len(first.Groups))
+	only := first.Best(mostMembers)
+	a := r.aggregate(s, key, only, false)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := memberTable(a, len(first.Groups), r.alive())
+	r.seen.wantMembers = maps.Clone(only)
+	r.seen.members = sent{}.introduce(t.Processes, 0, t.Last)
+	return t
+}
+
+// alive returns the keys of all running processes; r.mu is held.
+func (r *Recorder) alive() map[string]bool {
+	keys := map[string]bool{}
+	for p := range r.running() {
+		keys[processKey(p.Source, &p.Def)] = true
+	}
+	return keys
 }
 
 func (r *Recorder) aggregate(s span, key history.KeyFunc, only map[string]bool, scoresOnly bool) *history.Aggregate {
@@ -262,8 +307,8 @@ func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 	r.mu.Lock()
 	for _, g := range a.Groups {
 		x := newRow(a, g)
-		if g.Def.Owner == process.OwnerVM {
-			b.vm = &x.Values
+		if g.Def.Owner == process.OwnerVM { // there are several if WSL was restarted
+			b.vm.add(&x.Values)
 			continue
 		}
 		switch owner, about := r.names.owner(g.Source, g.Def); m {
@@ -278,29 +323,23 @@ func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 	}
 	netFull := r.settings.NetMbps * 1000
 	r.mu.Unlock()
-	b.settle()
 
 	t := &table{
 		From: a.From, Step: a.Step, Steps: a.N, Threads: a.Threads, Memory: a.MemTotal / 1024, VMMemory: a.VMMemTotal / 1024,
-		Last: a.Last, NetFull: int64(netFull), Traced: b.traced(), Cache: series{b.cached, b.length}, Groups: b.rows,
+		Last: a.Last, NetFull: int64(netFull), Groups: b.settle(), Traced: b.traced, Cache: series{b.cached, b.length},
 	}
 	for m := range history.Metric(history.NumScored) {
-		t.WSL[m] = series{b.wsl[m], b.length}
-		t.Win[m] = series{b.win[m], b.length}
+		t.WSL[m] = series{b.wsl.used[m], b.length}
+		t.Win[m] = series{b.win.used[m], b.length}
 		t.Peak[m] = series{peaks(a, m), b.length}
 	}
 	swap, total, busy := make(values, a.N), make(values, a.N), make(values, a.N)
 	for i := range a.N {
 		swap[i] = convert(history.Swap, a.VM[history.VMSwap][i], a.VMLength[i], 0)
 		total[i] = convert(history.Swap, a.VM[history.VMSwapTotal][i], a.VMLength[i], 0)
-		if a.BusyLength[i] > 0 {
-			busy[i] = a.Busy[i] / a.BusyLength[i]
-		}
+		busy[i] = a.Busy[i] / max(1, b.length[i])
 	}
-	t.Swap, t.SwapTotal, t.Busy = series{swap, a.VMLength}, int64(slices.Max(total)), series{busy, a.BusyLength}
-	for _, x := range t.Groups {
-		introduce(r.seen.groups, x)
-	}
+	t.Swap, t.SwapTotal, t.Busy = series{swap, a.VMLength}, int64(slices.Max(total)), series{busy, b.length}
 	return t
 }
 
@@ -317,64 +356,41 @@ func peaks(a *history.Aggregate, m history.Metric) values {
 	return v
 }
 
-// member is a process inside a group.
-type member struct {
-	row
-	*particulars
-	Live bool `json:"live"`
+// members is the answer for the processes in one group.
+type members struct {
+	From      int64  `json:"from"`
+	Step      int64  `json:"step"`
+	Steps     int    `json:"n"`
+	Last      int64  `json:"last"`
+	Total     int    `json:"total"` // also those without a row
+	Processes []*row `json:"procs"`
 }
 
-// particulars belong to the identity of a member and are also sent once.
-type particulars struct {
-	PID     uint32 `json:"pid"`
-	Start   int64  `json:"start"`
-	Command string `json:"cmd"`
-	Folder  string `json:"cwd"`
-	Chain   string `json:"chain"`
-}
-
-// memberTable is the answer for one group.
-type memberTable struct {
-	From  int64     `json:"from"`
-	Step  int64     `json:"step"`
-	Steps int       `json:"n"`
-	Last  int64     `json:"last"`
-	Total int       `json:"total"` // processes, also those without a row
-	Procs []*member `json:"procs"`
-}
-
-func (r *Recorder) memberTable(a *history.Aggregate, total int) *memberTable {
-	t := &memberTable{From: a.From, Step: a.Step, Steps: a.N, Last: a.Last, Total: total, Procs: []*member{}}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	live := map[string]bool{}
-	for p := range r.running() {
-		live[processKey(p.Source, &p.Def)] = true
-	}
+// memberTable makes it. alive has the keys of the processes that still run,
+// and they keep their row even if they do nothing.
+func memberTable(a *history.Aggregate, total int, alive map[string]bool) *members {
+	t := &members{From: a.From, Step: a.Step, Steps: a.N, Last: a.Last, Total: total, Processes: []*row{}}
 	for _, g := range a.Groups {
-		x := member{row: *newRow(a, g), Live: live[g.Key], particulars: &particulars{g.Def.PID, g.Def.Start, g.Def.Cmd, g.Def.Cwd, g.Def.Chain}}
-		if !x.Values.noticeable() {
-			continue
-		}
+		x := newRow(a, g)
+		x.Live = alive[g.Key]
 		x.Name, x.About = g.Def.Program, g.Def.Name
-		limitDisk(a, x.Values[history.Disk])
-		introduce(r.seen.members, &x.row)
-		if x.identity == nil {
-			x.particulars = nil
+		x.particulars = &particulars{g.Def.PID, g.Def.Start, g.Def.Cmd, g.Def.Cwd, g.Def.Chain}
+		x.Values.limit(a)
+		if x.Live || x.Values.noticeable() {
+			t.Processes = append(t.Processes, x)
 		}
-		t.Procs = append(t.Procs, &x)
 	}
 	return t
 }
 
-// limitDisk keeps a process from having moved more than the disks did, which
-// happens when it read from a cache.
-func limitDisk(a *history.Aggregate, disk values) {
-	length := a.Length[history.Windows]
-	for i := range disk {
-		if length != nil && length[i] > 0 {
-			most := max(convert(history.Disk, a.Win[history.Disk][i], length[i], 0), convert(history.Disk, a.VM[history.VMDisk][i], a.VMLength[i], 0))
-			disk[i] = min(disk[i], most)
+// limit keeps a process from having done more than the whole PC, which would
+// happen when it reads from a cache rather than from the disk.
+func (f *figures) limit(a *history.Aggregate) {
+	for i, ms := range a.Length[history.Windows] {
+		for m := range history.Metric(history.NumScored) {
+			if f[m] != nil && ms > 0 {
+				f[m][i] = min(f[m][i], convert(m, a.Win[m][i], ms, a.Threads))
+			}
 		}
 	}
 }

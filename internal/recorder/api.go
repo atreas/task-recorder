@@ -3,11 +3,11 @@
 package recorder
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -23,7 +23,8 @@ const KeyHeader = "X-Task-Recorder"
 // Connection is how our own programs find the API. It lies in a file that only
 // this person can read, and is new each time the recorder starts.
 type Connection struct {
-	Port string `json:"port"`
+	PID  int    `json:"pid"` // of the recorder; if it does not run, the rest is left over from a crash
+	Port int    `json:"port"`
 	Key  string `json:"key"`
 }
 
@@ -40,21 +41,21 @@ func ReadConnection(dir string) (c Connection, err error) {
 
 // Serve answers the window until stop is called.
 func (r *Recorder) Serve() (stop func(), err error) {
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
-	}
-	_, port, err := net.SplitHostPort(l.Addr().String())
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return nil, err
 	}
 	key := rand.Text()
+	c, err := json.Marshal(Connection{PID: os.Getpid(), Port: l.Addr().(*net.TCPAddr).Port, Key: key})
 	path := filepath.Join(r.cfg.Dir, connectionFile)
-	if err := WriteFile(path, Connection{Port: port, Key: key}); err != nil {
+	if err == nil {
+		err = replaceFile(path, c)
+	}
+	if err != nil {
 		return nil, errors.Join(err, l.Close())
 	}
 	server := &http.Server{
-		Handler:           guard(l.Addr().String(), key, r.routes()),
+		Handler:           onlyWithKey(l.Addr().String(), key, r.routes()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       time.Minute,
@@ -72,11 +73,11 @@ func (r *Recorder) Serve() (stop func(), err error) {
 	}, nil
 }
 
-// guard lets in only who knows the key. Command lines are private: other
+// onlyWithKey lets in only who knows the key. Command lines are private: other
 // people on this PC cannot read the file with the key, and web pages can
 // neither read it nor send the header. The check of Host stops a page whose
 // domain name points to this address.
-func guard(host, key string, next http.Handler) http.Handler {
+func onlyWithKey(host, key string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.Host != host || subtle.ConstantTimeCompare([]byte(q.Header.Get(KeyHeader)), []byte(key)) != 1 {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -92,6 +93,7 @@ func (r *Recorder) routes() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/view", r.serveView)
 	m.HandleFunc("GET /api/live", r.serveLive)
+	m.HandleFunc("GET /api/threads", r.serveThreads)
 	m.HandleFunc("GET /api/status", r.serveStatus)
 	m.HandleFunc("POST /api/settings", r.serveSettings)
 	m.HandleFunc("POST /api/stop", r.serveStop)
@@ -145,13 +147,22 @@ func (r *Recorder) serveView(w http.ResponseWriter, q *http.Request) {
 func (r *Recorder) serveLive(w http.ResponseWriter, q *http.Request) {
 	after, _ := strconv.ParseInt(q.FormValue("after"), 10, 64) // 0 is any
 	x, err := r.live(q.Context(), liveRequest{
-		after: after, mode: mode(q.FormValue("mode")), group: q.FormValue("key"), process: q.FormValue("proc"), threads: q.FormValue("cores") != "",
+		after: after, mode: mode(q.FormValue("mode")), group: q.FormValue("key"), process: q.FormValue("proc"), threads: q.FormValue("threads") != "",
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusGatewayTimeout)
 		return
 	}
 	reply(w, x)
+}
+
+// serveThreads answers with the last minute of each thread. What comes after it
+// is in the live ticks.
+func (r *Recorder) serveThreads(w http.ResponseWriter, _ *http.Request) {
+	r.mu.Lock()
+	ticks := append([]threadTick{}, r.threads...) // never null
+	r.mu.Unlock()
+	reply(w, ticks)
 }
 
 // status is everything the window shows besides the table and the graph.
@@ -172,7 +183,7 @@ func (r *Recorder) serveStatus(w http.ResponseWriter, _ *http.Request) {
 	s := status{Now: now.UnixMilli(), Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On()}
 	s.Bytes, s.Oldest = r.store.Usage()
 	r.mu.Lock()
-	s.VMUp, s.Settings, s.Traced = r.vmUp, r.settings, now.Before(r.tracedUntil)
+	s.VMUp, s.Settings, s.Traced = r.vmUp, r.settings, r.cfg.TraceNetwork == nil || now.Before(r.tracedUntil)
 	for name := range r.distros {
 		s.Distros = append(s.Distros, name)
 	}
@@ -191,6 +202,12 @@ func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {
 	if !accept(w, q, &in) {
 		return
 	}
+	if in.Settings != nil {
+		if err := in.Settings.check(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	if in.Autostart != nil {
 		if err := r.cfg.Startup.Set(*in.Autostart); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -198,41 +215,85 @@ func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {
 		}
 	}
 	if in.Settings != nil {
-		r.change(*in.Settings)
+		if err := r.change(*in.Settings); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
-	r.serveStatus(w, q)
+	reply(w, struct{}{})
 }
 
-func (r *Recorder) change(s Settings) {
+func (r *Recorder) change(s Settings) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.settings = s.limited(r.settings)
-	r.write(settingsFile, r.settings)
+	r.settings = s
 	for _, d := range r.distros {
 		d.commands.Send(guardCommand(r.settings))
 	}
+	r.mu.Unlock()
+	return r.save()
 }
 
 // serveTrace asks Windows, and so the person, for permission to see network
 // traffic by app.
 func (r *Recorder) serveTrace(w http.ResponseWriter, _ *http.Request) {
-	if r.cfg.TraceNetwork == nil || !r.cfg.TraceNetwork() {
-		http.Error(w, "Windows did not grant permission.", http.StatusForbidden)
+	if err := r.traceNetwork(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	log.Print("network trace started")
 	reply(w, struct{}{})
 }
 
-// serveNetwork takes in what the network trace has counted, by PID.
+// traceNetwork starts the network trace, which is a program of its own, and
+// returns when the first report has come. The request that asked for it has
+// lost its context by then, because people take longer to agree than
+// ReadTimeout.
+func (r *Recorder) traceNetwork() error {
+	const patience = 15 * time.Second
+	traced := func() bool { return time.Now().Before(r.tracedUntil) }
+	r.mu.Lock()
+	running := traced()
+	r.traceError = ""
+	r.mu.Unlock()
+	if running {
+		return nil
+	}
+	if r.cfg.TraceNetwork == nil || !r.cfg.TraceNetwork() {
+		return errors.New("permission was not granted")
+	}
+	ctx, cancel := context.WithTimeoutCause(context.Background(), patience, errors.New("the network trace did not start"))
+	defer cancel()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.await(ctx, func() bool { return traced() || r.traceError != "" }); err != nil {
+		return err
+	}
+	if r.traceError != "" {
+		return errors.New(r.traceError)
+	}
+	return nil
+}
+
+// NetworkReport is what the network trace sends every second. Its traffic
+// counts in the next sample.
+type NetworkReport struct {
+	Bytes map[uint32]uint64 `json:"bytes"` // by PID
+	Error string            `json:"error"` // why it cannot go on, or ""
+}
+
 func (r *Recorder) serveNetwork(w http.ResponseWriter, q *http.Request) {
-	var bytes map[uint32]uint64
-	if !accept(w, q, &bytes) {
+	var in NetworkReport
+	if !accept(w, q, &in) {
 		return
 	}
+	if in.Error != "" {
+		logError("network trace", errors.New(in.Error))
+	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.traceError = in.Error; in.Error != "" {
+		r.tracedUntil = time.Time{}
+		return
+	}
 	r.tracedUntil = time.Now().Add(attention)
-	r.cfg.Windows.AddNetwork(bytes)
-	r.mu.Unlock()
-	w.WriteHeader(http.StatusNoContent)
+	r.cfg.Windows.AddNetwork(in.Bytes)
 }

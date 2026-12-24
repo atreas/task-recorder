@@ -25,19 +25,18 @@ const (
 	lively = time.Second     // and while one is
 	// attention is how long a window counts as open after its last request.
 	attention = 5 * time.Second
-	saveEvery = 30_000 // ms between saving events and names
+	// roundEvery is the time between the things that not every sample needs.
+	roundEvery = 30 * time.Second
 )
 
 // Sampler measures Windows. It is winsample.Sampler, or a made-up PC for the
 // demo.
 type Sampler interface {
-	Sample(length int64) (totals []uint64, gone []*process.Proc)
+	// Sample returns what has happened since the last call, or nil if it could
+	// not be measured. now is the time that it is recorded under.
+	Sample(now time.Time) *winsample.Sample
 	Procs() map[uint32]*process.Proc
-	All(yield func(*history.Tracked) bool)
 	Machine() winsample.Machine
-	WatchThreads(on bool)
-	Threads() []int
-	DiskBusy() float64
 	CPUFactor() float64
 	AddNetwork(bytes map[uint32]uint64)
 	Stop(p *process.Proc) error
@@ -57,10 +56,12 @@ type Config struct {
 
 	// The rest is optional.
 
-	Show         func(levels tray.Levels, tip string) // after every sample
-	Warn         func(title, text string)
-	TraceNetwork func() bool                       // starts the network trace; false if it was refused
-	Containers   func() (map[string]string, error) // their names by short ID
+	Show       func(levels tray.Levels, tip string) // after every sample
+	Warn       func(title, text string)
+	Containers func() (map[string]string, error) // their names by short ID
+	// TraceNetwork starts the network trace, or returns false if the person has
+	// refused. It is nil if Windows samples have the traffic of each app anyway.
+	TraceNetwork func() bool
 }
 
 // Recorder is the running program. One mutex guards all state that changes
@@ -70,29 +71,34 @@ type Recorder struct {
 	store *history.Store
 	wake  chan struct{} // ends the current pause early
 
-	mu       sync.Mutex
-	sampled  chan struct{} // closed after every sample
+	saving sync.Mutex            // guards saved; taken before mu
+	saved  map[string]savedState // what is on disk, by file
+
+	viewMu sync.Mutex // guards seen; taken before mu
+	seen   seen
+
+	mu       sync.Mutex // guards what follows
 	closed   bool
-	samples  int
-	last     int64 // end of the last sample, Unix time in ms
-	length   int64 // of the last sample, in ms
-	totals   []uint64
+	sampled  chan struct{}     // closed after every sample
+	last     int64             // end of the last sample, Unix time in ms
+	windows  *winsample.Sample // the last one that is more than the baseline, or nil
+	threads  threadLog
 	vmUp     bool
+	rounded  time.Time // when the last round was; see round
 	settings Settings
 	names    names
 	events   eventLog
 	warnings warnings
 	growth   growth
+	own      cost
 	distros  map[string]*Distro
-	primary  string // the distro that reports for the whole VM
+	primary  string            // the distro that reports for the whole VM
+	left     map[string]uint64 // which instance of an idle distro the agent has left; see Distro.idle
 
-	fast         bool
-	liveUntil    time.Time // a window is open until then
-	threadsUntil time.Time // and shows each thread until then
-	tracedUntil  time.Time // the network trace runs until then
-
-	viewMu sync.Mutex // guards seen; taken before mu
-	seen   seen
+	fast        bool
+	liveUntil   time.Time // a window is open until then
+	tracedUntil time.Time // the network trace runs until then
+	traceError  string    // or this is why it does not
 }
 
 // New opens the history in cfg.Dir and loads what was saved.
@@ -104,9 +110,9 @@ func New(cfg Config) (*Recorder, error) {
 	r := &Recorder{
 		cfg: cfg, store: store,
 		wake: make(chan struct{}, 1), sampled: make(chan struct{}),
+		saved: map[string]savedState{}, seen: newSeen(),
 		settings: DefaultSettings(), names: newNames(), events: newEventLog(),
-		warnings: warnings{}, distros: map[string]*Distro{},
-		seen: seen{groups: map[string]bool{}, members: map[string]bool{}},
+		warnings: warnings{}, distros: map[string]*Distro{}, left: map[string]uint64{},
 	}
 	r.restore(time.Now())
 	return r, nil
@@ -114,6 +120,7 @@ func New(cfg Config) (*Recorder, error) {
 
 // Run samples Windows until stop is closed.
 func (r *Recorder) Run(stop <-chan struct{}) {
+	go r.keepSaved(stop)
 	next := time.Now()
 	for {
 		pause := r.Step(time.Now())
@@ -137,10 +144,10 @@ func (r *Recorder) Run(stop <-chan struct{}) {
 func (r *Recorder) Step(now time.Time) time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	before := r.last
 	r.sample(now)
-	if r.last/saveEvery != before/saveEvery {
-		r.save()
+	if now.Sub(r.rounded).Abs() >= roundEvery {
+		r.rounded = now
+		r.round(now)
 	}
 	r.setPace(now)
 	close(r.sampled)
@@ -149,74 +156,77 @@ func (r *Recorder) Step(now time.Time) time.Duration {
 }
 
 func (r *Recorder) sample(now time.Time) {
-	at := now.UnixMilli()
-	first := r.last == 0
-	length := at - r.last
-	if first || length <= 0 {
-		length = calm.Milliseconds()
+	x := r.cfg.Windows.Sample(now)
+	if x == nil {
+		return // the next one covers this time too
 	}
-	totals, gone := r.cfg.Windows.Sample(length)
-	if totals == nil {
-		return // the next sample covers this time too
-	}
-	halfMinute := at/saveEvery != r.last/saveEvery
-	r.last, r.length, r.totals = at, length, totals
-	r.samples++
-	r.adoptSessions(now)
-
+	procs := r.cfg.Windows.Procs()
 	r.vmUp = false
-	var changed []*process.Proc
-	for _, p := range r.cfg.Windows.Procs() {
-		if p.Owner == process.OwnerVM {
-			r.vmUp = true
-		}
-		if p.Changed() {
-			changed = append(changed, p)
-		}
+	r.welcome(x.Fresh, procs, now)
+	for _, p := range procs {
+		r.vmUp = r.vmUp || p.Owner == process.OwnerVM
 	}
-	if first {
-		return // it only sets the baseline
+	if x.Length == 0 { // only the baseline
+		return
 	}
-	r.append(history.Windows, &history.Tick{End: at, Length: length, Totals: totals}, changed, gone, r.cfg.Windows.All)
+	at := now.UnixMilli()
+	if slept := time.Duration(at-r.last-x.Length) * time.Millisecond; slept > attention {
+		r.wokeUp(now)
+	}
+	r.last, r.windows = at, x
+	r.threads.add(threadTick{End: at, Length: x.Length, Loads: x.Threads})
+	r.write(history.Windows, &history.Tick{End: at, Length: x.Length, Totals: x.Totals}, procs, x.Gone)
+	r.countOwn()
 	r.watchWindows(now)
-	if halfMinute {
-		r.watchGrowth(now)
-	}
 	r.showLevels()
 }
 
-// adoptSessions gives Claude Code processes the session that their children
-// name, and then sorts everything below them anew.
-func (r *Recorder) adoptSessions(now time.Time) {
-	news := false
-	for _, p := range r.cfg.Windows.Procs() {
-		if claude := p.AdoptSession(); claude != nil {
-			r.names.setSession(claude.Session, "", claude.Project(), now)
-			news = true
-		}
-	}
-	if news {
-		all := make([]*process.Proc, 0, len(r.cfg.Windows.Procs()))
-		for _, p := range r.cfg.Windows.Procs() {
-			all = append(all, p)
-		}
-		process.ClassifyAll(all, true)
+// wokeUp forgets what the distros have said before the PC slept, or before its
+// clock was set: they were quiet for a good reason.
+func (r *Recorder) wokeUp(now time.Time) {
+	for _, d := range r.distros {
+		d.heard, d.clock = now, clockGap{}
 	}
 }
 
-// append writes a tick to the history; r.mu is held.
-func (r *Recorder) append(source string, t *history.Tick, changed, gone []*process.Proc, all iter.Seq[*history.Tracked]) {
-	if !r.closed {
-		r.store.Append(source, t, tracked(changed), tracked(gone), all)
+// round does what is not needed with every sample.
+func (r *Recorder) round(now time.Time) {
+	const stuck = 5 * time.Minute
+	r.watchGrowth(now)
+	for p := range r.running() {
+		r.names.stillThere(p, now)
+	}
+	r.forget(now)
+	r.nameContainers()
+	for _, d := range r.distros {
+		if now.Sub(d.heard) > stuck {
+			go d.commands.Close() // WatchWSL then connects again
+		}
 	}
 }
 
-func tracked(procs []*process.Proc) []*history.Tracked {
-	t := make([]*history.Tracked, len(procs))
-	for i, p := range procs {
-		t[i] = &p.Tracked
+// write adds a tick to the history: what the running processes have done, and
+// which ones have ended. r.mu is held.
+func (r *Recorder) write(source string, t *history.Tick, procs map[uint32]*process.Proc, gone []*process.Proc) {
+	if r.closed {
+		return
 	}
-	return t
+	var changed, ended []*history.Tracked
+	for _, p := range procs {
+		if p.Changed() {
+			changed = append(changed, &p.Tracked)
+		}
+	}
+	for _, p := range gone {
+		ended = append(ended, &p.Tracked)
+	}
+	r.store.Append(source, t, changed, ended, func(yield func(*history.Tracked) bool) {
+		for _, p := range procs {
+			if !yield(&p.Tracked) {
+				return
+			}
+		}
+	})
 }
 
 func (r *Recorder) pause() time.Duration {
@@ -228,7 +238,6 @@ func (r *Recorder) pause() time.Duration {
 
 // setPace switches between the two speeds; r.mu is held.
 func (r *Recorder) setPace(now time.Time) {
-	r.cfg.Windows.WatchThreads(now.Before(r.threadsUntil))
 	if fast := now.Before(r.liveUntil); fast != r.fast {
 		r.fast = fast
 		for _, d := range r.distros {
@@ -244,11 +253,11 @@ type load struct {
 }
 
 func (r *Recorder) pcLoad() load {
-	t, ms := r.totals, float64(r.length)
+	t, ms := r.windows.Totals, float64(r.windows.Length)
 	return load{
 		cpu:    min(1, float64(t[history.WinCPU])/1000/ms/float64(t[history.WinThreads])),
-		memory: float64(t[history.WinMem]) / float64(t[history.WinMemTotal]),
-		disk:   r.cfg.Windows.DiskBusy(),
+		memory: float64(t[history.WinMem]) / float64(max(1, t[history.WinMemTotal])),
+		disk:   float64(t[history.WinDiskBusy]) / 10_000,
 		diskMB: float64(t[history.WinDisk]) / 1000 / ms,
 		netMb:  float64(t[history.WinNet]) * 8 / 1000 / ms,
 	}
@@ -272,8 +281,12 @@ func (r *Recorder) showLevels() {
 // r.mu is held.
 func (r *Recorder) running() iter.Seq2[*process.Proc, int64] {
 	return func(yield func(*process.Proc, int64) bool) {
+		length := int64(1)
+		if r.windows != nil {
+			length = r.windows.Length
+		}
 		for _, p := range r.cfg.Windows.Procs() {
-			if (p.Owner != process.OwnerVM || len(r.distros) == 0) && !yield(p, r.length) {
+			if (p.Owner != process.OwnerVM || len(r.distros) == 0) && !yield(p, length) {
 				return
 			}
 		}
@@ -287,22 +300,48 @@ func (r *Recorder) running() iter.Seq2[*process.Proc, int64] {
 	}
 }
 
-// Close ends all connections and saves everything. Nothing is recorded after
-// it.
-func (r *Recorder) Close() {
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return
-	}
-	r.closed = true
-	r.save()
-	distros := slices.Collect(maps.Values(r.distros))
-	r.mu.Unlock()
-	for _, d := range distros {
-		if err := d.commands.Close(); err != nil {
-			logError(d.name, err)
+// cost is what this program itself uses: the recorder, its agents and the
+// window.
+type cost struct {
+	CPU    float64 `json:"cpu"` // % of one thread, averaged over some seconds
+	Memory uint64  `json:"mb"`
+}
+
+func (r *Recorder) countOwn() {
+	const weight = .2 // of the newest sample
+	var cpu float64
+	var memory uint64
+	for p, length := range r.running() {
+		if p.Owner == process.OwnerRecorder {
+			cpu += float64(p.Now.CPU) / float64(length) / 1000 * 100
+			memory += p.Mem
 		}
 	}
+	r.own = cost{CPU: r.own.CPU + (cpu-r.own.CPU)*weight, Memory: memory / 1024}
+}
+
+// Close saves everything and ends all connections. Nothing is recorded after
+// it. Windows may only wait a few seconds for it, so the history comes first.
+func (r *Recorder) Close() {
+	r.mu.Lock()
+	first := !r.closed
+	r.closed = true
+	distros := slices.Collect(maps.Values(r.distros))
+	r.mu.Unlock()
+	if !first {
+		return
+	}
 	r.store.Close()
+	if err := r.save(); err != nil {
+		logError("save", err)
+	}
+	var ending sync.WaitGroup
+	for _, d := range distros {
+		ending.Go(func() {
+			if err := d.commands.Close(); err != nil {
+				logError(d.name, err)
+			}
+		})
+	}
+	ending.Wait()
 }

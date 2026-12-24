@@ -33,7 +33,7 @@ func (r *Recorder) top(value func(*process.Proc) uint64) culprit {
 				continue
 			}
 			k := ownerKey(p.Source, &p.Def)
-			if sums[k] += float64(v) / float64(max(length, 1)); sums[k] > sums[key] {
+			if sums[k] += float64(v) / float64(length); sums[k] > sums[key] {
 				key, best = k, p
 			}
 		}
@@ -63,13 +63,13 @@ func insideWSL(value func(*process.Proc) uint64) func(*process.Proc) uint64 {
 // watchWindows looks at the last sample of the whole PC, and at whether WSL
 // still answers.
 func (r *Recorder) watchWindows(now time.Time) {
-	at, l := now.UnixMilli(), r.pcLoad()
+	at, length, l := r.last, r.windows.Length, r.pcLoad()
 	r.events.setNetwork(r.settings.NetMbps)
-	r.events.feed(busyCPU, at, l.cpu*100, r.top(byCPU))
-	r.events.feed(busyDisk, at, l.diskMB, r.top(byDisk))
-	r.events.feed(busyNet, at, l.netMb, r.top(byNet))
+	r.events.feed(busyCPU, at, length, l.cpu*100, r.top(byCPU))
+	r.events.feed(busyDisk, at, length, l.diskMB, r.top(byDisk))
+	r.events.feed(busyNet, at, length, l.netMb, r.top(byNet))
 	if d := r.reporter(); d != nil && d.last != 0 {
-		r.events.feed(vmStalled, at, now.Sub(d.heard).Seconds(), r.top(insideWSL(byCPU)))
+		r.events.feed(vmStalled, at, length, now.Sub(d.heard).Seconds(), r.top(insideWSL(byCPU)))
 	} else {
 		r.events.end(vmStalled, at)
 	}
@@ -77,10 +77,9 @@ func (r *Recorder) watchWindows(now time.Time) {
 
 // watchVM looks at the last sample of the WSL virtual machine.
 func (r *Recorder) watchVM(d *Distro, now time.Time) {
-	at := now.UnixMilli()
 	used, total := d.totals[history.VMMem], max(1, d.totals[history.VMMemTotal])
-	r.events.feed(vmFull, at, float64(used)*100/float64(total), r.top(insideWSL(byMem)))
-	r.events.feed(swapping, at, float64(d.totals[history.VMSwapIO])/1000/float64(d.length), r.top(insideWSL(bySwap)))
+	r.events.feed(vmFull, d.last, d.length, float64(used)*100/float64(total), r.top(insideWSL(byMem)))
+	r.events.feed(swapping, d.last, d.length, float64(d.totals[history.VMSwapIO])/1000/float64(d.length), r.top(insideWSL(bySwap)))
 	if free := total - min(used, total); r.settings.WarnFree && gigabytes(free) < r.settings.WarnFreeGB {
 		r.warn(now, "free", 10*time.Minute, "WSL has "+sizeText(free)+" of memory left", "Using the most: "+r.topMemory(3))
 	}

@@ -2,6 +2,9 @@ package history
 
 import (
 	"cmp"
+	"errors"
+	"io"
+	"io/fs"
 	"slices"
 )
 
@@ -49,8 +52,7 @@ type KeyFunc func(source string, d *Def) string
 // Aggregate adds ticks up into N steps of Step ms, starting at From.
 //
 // Levels are kept as level * ms and have to be divided by the ms of data in
-// their step: Length for processes, and the matching ...Length field for the
-// rest.
+// their step: VMLength for VM, and Length for the rest.
 type Aggregate struct {
 	From, Step int64
 	N          int
@@ -60,9 +62,8 @@ type Aggregate struct {
 	Length     map[string][]float64 // ms of data, by source
 	Last       int64                // end of the newest Windows tick
 
-	Win, WinPeak [NumScored][]float64 // the whole machine
-	Busy         []float64            // of the busiest disk
-	BusyLength   []float64
+	Win, WinPeak [NumScored][]float64   // the whole machine
+	Busy         []float64              // of the busiest disk
 	VM           [NumVMTotals][]float64 // the WSL virtual machine
 	VMLength     []float64
 
@@ -75,7 +76,7 @@ type Aggregate struct {
 func NewAggregate(from, step int64, n int, key KeyFunc) *Aggregate {
 	a := &Aggregate{From: from, Step: step, N: n, key: key,
 		Groups: map[string]*Group{}, Length: map[string][]float64{},
-		VMLength: make([]float64, n), Busy: make([]float64, n), BusyLength: make([]float64, n)}
+		VMLength: make([]float64, n), Busy: make([]float64, n)}
 	for i := range a.Win {
 		a.Win[i], a.WinPeak[i] = make([]float64, n), make([]float64, n)
 	}
@@ -116,7 +117,7 @@ func (a *Aggregate) Add(g *Group, m Metric, step int, x float64) {
 // one, that covers length ms.
 func (a *Aggregate) AddTotals(source string, totals []uint64, step int, length, share float64) {
 	switch {
-	case source == Windows && len(totals) >= numOldTotals:
+	case source == Windows && len(totals) >= numWinTotals:
 		a.addWindows(totals, step, length, share)
 	case source != Windows && len(totals) >= NumVMTotals:
 		a.addVM(totals, step, length, share)
@@ -125,10 +126,7 @@ func (a *Aggregate) AddTotals(source string, totals []uint64, step int, length, 
 
 func (a *Aggregate) addWindows(totals []uint64, step int, length, share float64) {
 	a.MemTotal, a.Threads = totals[WinMemTotal], totals[WinThreads]
-	if n := len(totals); n == numWinTotals || n == numRollup {
-		a.Busy[step] += float64(totals[n-1]) * length // last in both forms
-		a.BusyLength[step] += length
-	}
+	a.Busy[step] += float64(totals[WinDiskBusy]) * length
 	for i := range a.Win {
 		x := float64(totals[i])
 		peak := x
@@ -138,8 +136,8 @@ func (a *Aggregate) addWindows(totals []uint64, step int, length, share float64)
 			a.Win[i][step] += x * share
 			peak = x * share * 1000 / length
 		}
-		if len(totals) >= rollupBusy {
-			peak = float64(totals[rollupPeaks+i])
+		if len(totals) >= numMinute {
+			peak = float64(totals[winPeaks+i])
 		}
 		a.WinPeak[i][step] = max(a.WinPeak[i][step], peak)
 	}
@@ -150,7 +148,7 @@ func (a *Aggregate) addVM(totals []uint64, step int, length, share float64) {
 	a.VMMemTotal = totals[VMMemTotal]
 	for i := range a.VM {
 		weight := share
-		if isLevel(NumVMTotals, i) {
+		if vmLevels[i] {
 			weight = length
 		}
 		a.VM[i][step] += float64(totals[i]) * weight
@@ -182,10 +180,28 @@ func (a *Aggregate) Read(s *Store) {
 	s.flush()
 	to := a.From + a.Step*int64(a.N)
 	for _, f := range a.choose(list(s.dir)) {
-		if f.start < to && (f.end == 0 || f.end > a.From) {
-			a.readFile(&f, to)
+		if f.start >= to || f.latest() <= a.From {
+			continue
+		}
+		if in, err := a.open(s.dir, &f); err == nil {
+			a.readFile(in, f.source, to)
+			in.Close()
 		}
 	}
+}
+
+// open opens f, or what it has become since it was listed.
+func (a *Aggregate) open(dir string, f *file) (io.ReadCloser, error) {
+	in, err := f.open()
+	if !errors.Is(err, fs.ErrNotExist) {
+		return in, err
+	}
+	for _, other := range a.choose(list(dir)) {
+		if other.segment() == f.segment() {
+			return other.open()
+		}
+	}
+	return nil, err
 }
 
 // choose picks one form of every segment. For a moment all three can exist:
@@ -201,10 +217,10 @@ func (a *Aggregate) choose(files []file) []file {
 		return 0
 	}
 	var chosen []file
-	at := map[string]int{}
+	at := map[segmentID]int{}
 	for _, f := range files {
-		if i, ok := at[f.hour()]; !ok {
-			at[f.hour()] = len(chosen)
+		if i, ok := at[f.segment()]; !ok {
+			at[f.segment()] = len(chosen)
 			chosen = append(chosen, f)
 		} else if rank(&f) > rank(&chosen[i]) {
 			chosen[i] = f
@@ -213,16 +229,11 @@ func (a *Aggregate) choose(files []file) []file {
 	return chosen
 }
 
-func (a *Aggregate) readFile(f *file, to int64) {
-	in, err := f.open()
-	if err != nil {
-		return // removed in the meantime
+func (a *Aggregate) readFile(in io.Reader, source string, to int64) {
+	if a.Length[source] == nil {
+		a.Length[source] = make([]float64, a.N)
 	}
-	defer in.Close()
-	if a.Length[f.source] == nil {
-		a.Length[f.source] = make([]float64, a.N)
-	}
-	r := &segmentReader{a: a, source: f.source, to: to, length: a.Length[f.source],
+	r := &segmentReader{a: a, source: source, to: to, length: a.Length[source],
 		procs: map[int]*seen{}, member: map[*Group]bool{}}
 	readSegment(in, r.define, r.tick)
 	for _, g := range r.groups {
@@ -336,11 +347,10 @@ type part struct {
 	share float64
 }
 
-// split says where a tick belongs. With short steps a tick can be longer than
-// one, and has to be shared out so that it leaves no holes.
+// split says where a tick belongs. One that is about as long as a step, or
+// longer, has to be shared out so that it leaves no holes.
 func (a *Aggregate) split(parts []part, t *Tick) []part {
-	const shortStep = 2000
-	if a.Step <= shortStep && t.Length > 1 {
+	if t.Length > a.Step/2 {
 		return a.spread(parts, t.End-t.Length, t.End)
 	}
 	if t.End > a.From && t.End <= a.From+a.Step*int64(a.N) {

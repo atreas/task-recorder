@@ -5,10 +5,8 @@ package main
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/atreas/task-recorder/internal/agentproto"
 	"github.com/atreas/task-recorder/internal/redact"
@@ -21,21 +19,24 @@ var container = regexp.MustCompile(`(?:docker[-/]|containers?/|libpod-)([0-9a-f]
 // describe sends everything about p that rarely changes. Of its environment
 // only the session ID is used, and secrets in its command line are removed.
 func (s *sampler) describe(p *proc, dir string) {
+	const longestName, longestPath = 40, 200
 	cwd, _ := os.Readlink(dir + "/cwd")
 	exe, _ := os.Readlink(dir + "/exe")
-	cmd := string(bytes.ReplaceAll(s.file(dir+"/cmdline"), []byte{0}, []byte{' '}))
-	p.session = redact.Clip(variable(s.file(dir+"/environ"), session.EnvVar), 64)
+	cmd := string(s.file(dir + "/cmdline"))
+	p.session = session.ID(variable(s.file(dir+"/environ"), session.EnvVar))
 	if p.session == "" && strings.Contains(cmd, "claude") {
 		p.session = session.FromCommand(cmd)
 	}
-	id := ""
+	id, repo := "", ""
 	if m := container.FindSubmatch(s.file(dir + "/cgroup")); m != nil {
 		id = string(m[1])
+	} else { // the folders of a container are not the ones seen from here
+		repo = s.repos.Root(cwd)
 	}
 	agentproto.Write(s.out, &agentproto.Process{
-		PID: p.pid, PPID: p.ppid, Start: p.start, Born: s.bootTime*1000 + int64(p.start)*usPerClockTick/1000,
-		Name: redact.Clip(p.comm, 40), Cwd: redact.Clip(cwd, 200), GitRoot: redact.Clip(s.gitRoot(cwd), 200), Exe: redact.Clip(exe, 200),
-		Session: p.session, Container: id, Cmd: redact.Clip(redact.Command(redact.Clip(cmd, 4000)), 1000),
+		PID: p.pid, PPID: p.ppid, Start: p.start, Session: p.session, Container: id,
+		Name: redact.Clip(p.comm, longestName), Cmd: redact.Args(cmd),
+		Cwd: redact.Clip(cwd, longestPath), GitRoot: redact.Clip(repo, longestPath), Exe: redact.Clip(exe, longestPath),
 	})
 }
 
@@ -51,70 +52,41 @@ func variable(env []byte, name string) string {
 	return ""
 }
 
-// gitRoot returns the repository that a folder is in, or "".
-func (s *sampler) gitRoot(cwd string) string {
-	// Windows drives are slow and can stall, so they are never searched.
-	if !strings.HasPrefix(cwd, "/") || strings.HasPrefix(cwd, "/proc") || strings.HasPrefix(cwd, "/mnt/") {
-		return ""
-	}
-	if root, ok := s.git[cwd]; ok {
-		return root
-	}
-	root := ""
-	for d := cwd; d != "/" && d != "."; d = filepath.Dir(d) {
-		if _, err := os.Lstat(d + "/.git"); err == nil {
-			root = d
-			break
+// localFileSystems are on the virtual disk or in memory. All others can take
+// any time to answer: Windows drives (9p, drvfs), network drives, FUSE.
+var localFileSystems = map[string]bool{"ext4": true, "ext3": true, "ext2": true, "xfs": true, "btrfs": true, "zfs": true, "f2fs": true, "tmpfs": true, "overlay": true}
+
+// unescape undoes what the kernel does to blanks in the names of folders.
+var unescape = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+
+// isLocalFolder finds out from /proc/<pid>/mountinfo which file system a
+// folder is on. Asking the file system itself could already take too long.
+func isLocalFolder(mountinfo []byte, folder string) bool {
+	longest, local := 0, false
+	for _, line := range lines(mountinfo) {
+		mount, system, ok := bytes.Cut(line, []byte(" - "))
+		f := bytes.Fields(mount)
+		if !ok || len(f) < 5 {
+			continue
+		}
+		path := strings.TrimSuffix(unescape.Replace(string(f[4])), "/") + "/"
+		if len(path) >= longest && strings.HasPrefix(folder+"/", path) { // later mounts hide earlier ones
+			kind, _, _ := bytes.Cut(system, []byte{' '})
+			longest, local = len(path), localFileSystems[string(kind)]
 		}
 	}
-	if len(s.git) > 2000 {
-		clear(s.git)
-	}
-	s.git[cwd] = root
-	return root
+	return local
 }
 
-// titles holds what is known about the title of each running session.
-type titles map[string]*sessionTitle
-
-type sessionTitle struct {
-	path, text string
-	next       time.Time
-}
-
-// report looks at the transcript of at most one session and sends its title
-// if that is new.
-func (t titles) report(s *sampler) {
-	running := map[string]bool{}
-	for _, p := range s.procs {
-		if p.session != "" {
-			running[p.session] = true
-			if t[p.session] == nil {
-				t[p.session] = &sessionTitle{}
-			}
+// sessions returns the Claude Code sessions that are running.
+func (s *sampler) sessions() []string {
+	seen := map[string]bool{}
+	var ids []string
+	for _, p := range s.running {
+		if p.session != "" && !seen[p.session] {
+			seen[p.session] = true
+			ids = append(ids, p.session)
 		}
 	}
-	now := time.Now()
-	for id, x := range t {
-		if !running[id] {
-			delete(t, id)
-			continue
-		}
-		if now.Before(x.next) {
-			continue
-		}
-		if x.path == "" {
-			x.path = session.Transcript(id, "/home/*", "/root")
-		}
-		if x.path == "" { // it may not have been written yet
-			x.next = now.Add(30 * time.Second)
-			continue
-		}
-		x.next = now.Add(5 * time.Minute)
-		if text := redact.Clip(session.Title(x.path), 80); text != "" && text != x.text {
-			x.text = text
-			agentproto.Write(s.out, agentproto.Title{Session: id, Text: text})
-		}
-		return
-	}
+	return ids
 }

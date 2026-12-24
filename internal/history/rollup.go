@@ -39,19 +39,23 @@ func (u *usage) advance(to int64) {
 // roller rewrites a segment at one tick per minute.
 type roller struct {
 	w          *writer
+	source     string
 	procs      map[int]*usage
-	sums       []uint64 // of the totals, over the current minute
-	areas      [16]uint64
-	peaks      [4]uint64
-	length     int64 // ms of data in the current minute
 	slot       int64 // the current minute
+	length     int64 // ms of data in it
 	begin, end int64
 	gone       []int
+
+	// The totals of the current minute: amounts, and levels times ms.
+	sums     []uint64
+	measured int64 // ms that they cover
+	peaks    [NumScored]uint64
 }
 
-// rollup writes the one-minute copy of a segment and returns the last time in it.
-func rollup(raw []byte, out io.Writer) (end int64, err error) {
-	r := &roller{w: newWriter(out), procs: map[int]*usage{}}
+// rollup writes the one-minute copy of a segment and returns the last time in
+// it, or 0 if it is empty.
+func rollup(source string, raw []byte, out io.Writer) (end int64, err error) {
+	r := &roller{w: newWriter(out), source: source, procs: map[int]*usage{}}
 	readSegment(bytes.NewReader(raw), r.define, r.tick)
 	if r.end != 0 {
 		r.close(r.end)
@@ -104,24 +108,27 @@ func (r *roller) tick(t *Tick) {
 }
 
 func (r *roller) total(t *Tick) {
-	if len(t.Totals) < len(r.peaks) {
+	isLevel := levels(r.source)
+	if len(t.Totals) != len(isLevel) || t.Length <= 0 { // another distro had them
 		return
 	}
 	if r.sums == nil {
-		r.sums = make([]uint64, min(len(t.Totals), len(r.areas)))
+		r.sums = make([]uint64, len(isLevel))
 	}
-	for i := range min(len(t.Totals), len(r.sums)) {
-		r.sums[i] += t.Totals[i]
-		r.areas[i] += t.Totals[i] * uint64(t.Length)
-	}
-	if t.Length > 0 {
-		for i := range r.peaks {
-			v := t.Totals[i]
-			if i != WinMem {
-				v = v * 1000 / uint64(t.Length)
-			}
-			r.peaks[i] = max(r.peaks[i], v)
+	r.measured += t.Length
+	for i, v := range t.Totals {
+		if isLevel[i] {
+			r.sums[i] += v * uint64(t.Length)
+		} else {
+			r.sums[i] += v
 		}
+	}
+	for i := range r.peaks {
+		v := t.Totals[i]
+		if !isLevel[i] {
+			v = v * 1000 / uint64(t.Length)
+		}
+		r.peaks[i] = max(r.peaks[i], v)
 	}
 }
 
@@ -156,24 +163,23 @@ func (r *roller) close(now int64) {
 	}
 	slices.SortFunc(t.Entries, func(a, b Entry) int { return cmp.Compare(a.Index, b.Index) })
 	r.w.tick(&t)
-	r.sums, r.peaks, r.areas, r.length, r.begin = nil, [4]uint64{}, [16]uint64{}, 0, now
+	r.length, r.begin = 0, now
+	r.sums, r.measured, r.peaks = nil, 0, [NumScored]uint64{}
 }
 
-// totals returns the sums and averages of the current minute; Windows gets its
-// peaks as well.
+// totals returns the sums and averages of the current minute, and for Windows
+// the peaks behind them.
 func (r *roller) totals() []uint64 {
-	t := r.sums
-	for i := range t {
-		if isLevel(len(t), i) {
-			t[i] = r.areas[i] / uint64(r.length)
+	if r.sums == nil {
+		return nil
+	}
+	for i, isLevel := range levels(r.source) {
+		if isLevel {
+			r.sums[i] /= uint64(r.measured)
 		}
 	}
-	switch len(t) {
-	case numOldTotals:
-		return append(t, r.peaks[:]...)
-	case numWinTotals:
-		busy := r.areas[WinDiskBusy] / uint64(r.length)
-		return append(append(t[:rollupPeaks:rollupPeaks], r.peaks[:]...), busy)
+	if r.source == Windows {
+		return append(r.sums, r.peaks[:]...)
 	}
-	return t
+	return r.sums
 }
