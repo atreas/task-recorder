@@ -90,7 +90,7 @@ public sealed class SystemFacts(Scene scene)
         const int Hardly = 5; // 1/100 %
         return disk.Busy < Hardly && disk.Read + disk.Written == 0
             ? "idle"
-            : $"{Format.Amount(Metric.Cpu, disk.Busy)} busy, {Format.Amount(Metric.Disk, disk.Read)} read, {Format.Amount(Metric.Disk, disk.Written)} written";
+            : $"{Format.Amount(Metric.Cpu, disk.Busy)} busy, {Format.ReadAndWritten(disk.Read, disk.Written)}";
     }
 
     private IEnumerable<Fact> Adapters() =>

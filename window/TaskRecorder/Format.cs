@@ -7,6 +7,8 @@ namespace TaskRecorder;
 /// <summary>Turns numbers into text. The window is in English everywhere, so numbers are too.</summary>
 public static class Format
 {
+    private const double LeastMegabytes = 100; // KB; less is shown in KB
+
     private static readonly DateTime Epoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private static string Number(double value, string format) => value.ToString(format, CultureInfo.InvariantCulture);
@@ -17,12 +19,20 @@ public static class Format
         {
             Metric.Cpu => Number(value / 100, value < 995 ? "0.0" : "0") + "%",
             Metric.Memory or Metric.Swap => value < 1000 ? Number(value, "0") + " MB" : Number(value / 1024, "0.0") + " GB",
-            Metric.Disk => value < 100 ? Number(value, "0") + " KB/s" : Number(value / 1024, value < 10_240 ? "0.0" : "0") + " MB/s",
+            Metric.Disk => value < LeastMegabytes ? Number(value, "0") + " KB/s" : Megabytes(value) + " MB/s",
             Metric.Network => value < 1000 ? Number(value, "0") + " kb/s"
             : value < 1e6 ? Number(value / 1000, value < 10_000 ? "0.0" : "0") + " Mb/s"
             : Number(value / 1e6, "0.##") + " Gb/s",
             _ => Count((long)value),
         };
+
+    /// <summary>"reads 18, writes 6.0 MB/s", from KB/s, in the unit that suits the larger one.</summary>
+    public static string ReadAndWritten(double read, double written) =>
+        Math.Max(read, written) < LeastMegabytes
+            ? $"reads {Number(read, "0")}, writes {Number(written, "0")} KB/s"
+            : $"reads {Megabytes(read)}, writes {Megabytes(written)} MB/s";
+
+    private static string Megabytes(double kilobytes) => Number(kilobytes / 1024, kilobytes < 10_240 ? "0.0" : "0");
 
     public static string Percent(double value) =>
         Number(

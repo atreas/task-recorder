@@ -23,6 +23,13 @@ public class FormatTests
     public void Amounts_have_units_that_fit(Metric metric, double amount, string text) => Assert.Equal(text, Format.Amount(metric, amount));
 
     [Theory]
+    [InlineData(0, 46, "reads 0, writes 46 KB/s")]
+    [InlineData(18_432, 6_144, "reads 18, writes 6.0 MB/s")]
+    [InlineData(156, 27_430, "reads 0.2, writes 27 MB/s")]
+    public void Reading_and_writing_share_a_unit(double read, double written, string text) =>
+        Assert.Equal(text, Format.ReadAndWritten(read, written));
+
+    [Theory]
     [InlineData(0, "0%")]
     [InlineData(.163, "0.16%")]
     [InlineData(6.28, "6.3%")]
