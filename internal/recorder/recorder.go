@@ -255,7 +255,7 @@ type load struct {
 func (r *Recorder) pcLoad() load {
 	t, ms := r.windows.Totals, float64(r.windows.Length)
 	return load{
-		cpu:    min(1, float64(t[history.WinCPU])/1000/ms/float64(t[history.WinThreads])),
+		cpu:    float64(t[history.WinCPU]) / 1000 / ms / float64(t[history.WinThreads]),
 		memory: float64(t[history.WinMem]) / float64(max(1, t[history.WinMemTotal])),
 		disk:   float64(t[history.WinDiskBusy]) / 10_000,
 		diskMB: float64(t[history.WinDisk]) / 1000 / ms,

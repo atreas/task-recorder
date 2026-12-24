@@ -108,10 +108,13 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
             Assert.Equal("WSL", window.Header.NameText.Text); // Ben is not in there
         });
 
-    [Fact]
-    public Task The_threads_are_full_as_soon_as_they_are_switched_on() =>
+    [Theory]
+    [InlineData(1400, 900)]
+    [InlineData(960, 680)] // as small as it gets
+    public Task The_threads_are_full_as_soon_as_they_are_switched_on(double width, double height) =>
         WithWindowAsync(async window =>
         {
+            (window.Width, window.Height) = (width, height);
             ThreadGrid threads = window.Graph.Children.OfType<ThreadGrid>().Single();
             Assert.False(threads.IsVisible);
 
@@ -222,7 +225,7 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
         });
     }
 
-    private static bool IsForThreads(SwitchButton button) => Equals(button.Content, "Threads");
+    private static bool IsForThreads(SwitchButton button) => Ui.NameOf(button) == "Show each processor thread";
 
     private static List<string> Apps(MainWindow window) => [.. window.Apps.List.Items.Cast<Row>().Select(r => r.Name)];
 

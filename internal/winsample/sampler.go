@@ -167,7 +167,7 @@ func (s *Sampler) Sample(time.Time) *Sample {
 	s.memory.read()
 	moved, busy := s.disks.sample(x.Length)
 	x.Totals = []uint64{
-		history.WinCPU:      used,
+		history.WinCPU:      atMost(used, x.Length, runtime.NumCPU()),
 		history.WinMem:      (s.memory.total - s.memory.available) / 1024,
 		history.WinDisk:     moved,
 		history.WinNet:      s.net.sample(x.Length),

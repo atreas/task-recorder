@@ -114,6 +114,13 @@ func factor(utility, share, last float64) float64 {
 	return min(max(utility/share, 0.2), 3, 1/share)
 }
 
+// atMost keeps CPU time within what the machine can do in ms. Busy time and the
+// length of a sample come from two clocks that can be 16 ms apart, so a busy PC
+// would otherwise reach 101 %.
+func atMost(us uint64, ms int64, threads int) uint64 {
+	return min(us, uint64(ms)*1000*uint64(threads))
+}
+
 // clock is the average speed of all cores in MHz, or 0.
 func (m *cpuMeter) clock() int {
 	percent, ok := m.clockShare.value()

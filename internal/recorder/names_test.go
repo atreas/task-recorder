@@ -113,22 +113,29 @@ func TestContainersGetTheirNames(t *testing.T) {
 			p.Container = id
 			return p
 		}
+		round := func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.round(time.Now())
+		}
+		lookup := func() { // it has a goroutine of its own
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+		}
 		d := r.Attach("Ubuntu", newFakeAgent(), time.Now())
 		d.say(time.Now(), contained(20, "one"), contained(21, "one"), contained(22, "two"))
-		time.Sleep(2 * time.Second)
+		lookup()
 		if len(r.names.containers) != 0 || asked != 1 {
 			t.Errorf("labels %v after %d questions", r.names.containers, asked)
 		}
 		answer = nil
-		r.mu.Lock()
-		r.round(time.Now())
-		r.mu.Unlock()
-		time.Sleep(2 * time.Second)
+		round()
+		lookup()
 		if one, two := r.names.containers["one"], r.names.containers["two"]; one == nil || one.Name != "shop-db" || two == nil || two.Name != "" {
 			t.Errorf("labels %+v, %+v", one, two)
 		}
-		r.round(time.Now())
-		time.Sleep(2 * time.Second)
+		round()
+		lookup()
 		if asked != 2 {
 			t.Errorf("asked %d times, although all are known", asked)
 		}

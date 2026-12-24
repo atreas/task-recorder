@@ -30,6 +30,14 @@ func TestFactor(t *testing.T) {
 	}
 }
 
+func TestAtMost(t *testing.T) {
+	for _, x := range []struct{ us, want uint64 }{{1_500_000, 1_500_000}, {2_031_000, 2_000_000}} {
+		if got := atMost(x.us, 1000, 2); got != x.want {
+			t.Errorf("%d µs in a second on two threads became %d", x.us, got)
+		}
+	}
+}
+
 func TestThreadNames(t *testing.T) {
 	for name, want := range map[string][2]int{"0,17": {0, 17}, "1,3": {1, 3}} {
 		if g, n, ok := threadName(name); !ok || g != want[0] || n != want[1] {
