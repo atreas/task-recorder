@@ -192,7 +192,8 @@ func (t *Trace) Take() map[uint32]uint64 {
 // Ended is closed once no more events come, whoever stopped the trace.
 func (t *Trace) Ended() <-chan struct{} { return t.ended }
 
-// Stop ends the trace.
+// Stop ends the trace. Windows only knows it by its name, so this must not be
+// called after Ended, when another trace can have that name.
 func (t *Trace) Stop() {
 	const byName, actionStop = 0, 1
 	controlTrace.Call(byName, uintptr(unsafe.Pointer(winapi.UTF16(t.name))), uintptr(unsafe.Pointer(newProperties())), actionStop)

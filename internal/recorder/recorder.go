@@ -91,7 +91,7 @@ type Recorder struct {
 	names    names
 	events   eventLog
 	warnings warnings
-	shortage int // of memory in WSL: how many warnings it was worth; see watchFree
+	shortage int // of memory in WSL: how many warnings it has led to; see watchFree
 	growth   growth
 	own      cost
 	distros  map[string]*Distro

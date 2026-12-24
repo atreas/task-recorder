@@ -95,12 +95,13 @@ func (r *Recorder) watchFree(kb uint64, now time.Time) {
 		r.shortage = 0
 		return
 	}
-	before := r.shortage
-	for r.shortage < most && left < math.Ldexp(limit, -r.shortage) {
-		r.shortage++
+	worth := r.shortage
+	for worth < most && left < math.Ldexp(limit, -worth) {
+		worth++
 	}
-	if r.shortage > before {
-		r.warn(now, fmt.Sprint("free ", r.shortage), 10*time.Minute, "WSL has "+sizeText(kb)+" of memory left", "Using the most: "+r.topMemory(3))
+	if worth > r.shortage &&
+		r.warn(now, fmt.Sprint("free ", worth), 10*time.Minute, "WSL has "+sizeText(kb)+" of memory left", "Using the most: "+r.topMemory(3)) {
+		r.shortage = worth
 	}
 }
 
@@ -225,16 +226,17 @@ type given struct {
 	quiet time.Duration
 }
 
-// warn shows a notification, unless the same one came less than quiet ago. The
-// key starts with its kind, which is all that the log gets: names are private.
-func (r *Recorder) warn(now time.Time, key string, quiet time.Duration, title, text string) {
+// warn shows a notification, unless the same one came less than quiet ago; then
+// it returns false. The key starts with its kind, which is all that the log
+// gets: names are private.
+func (r *Recorder) warn(now time.Time, key string, quiet time.Duration, title, text string) bool {
 	for k, last := range r.warnings {
 		if now.Sub(last.at).Abs() >= last.quiet {
 			delete(r.warnings, k)
 		}
 	}
 	if _, again := r.warnings[key]; again {
-		return
+		return false
 	}
 	r.warnings[key] = given{now, quiet}
 	kind, _, _ := strings.Cut(key, " ")
@@ -242,4 +244,5 @@ func (r *Recorder) warn(now time.Time, key string, quiet time.Duration, title, t
 	if r.cfg.Warn != nil {
 		go r.cfg.Warn(title, text)
 	}
+	return true
 }

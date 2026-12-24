@@ -9,7 +9,7 @@ import (
 )
 
 func TestWhenAgentsVisitADistro(t *testing.T) {
-	v := visits{under: map[string]bool{}, notBefore: map[string]time.Time{}}
+	v := newVisits()
 	now := boot
 	begins := func(running, want []string) {
 		t.Helper()
@@ -22,14 +22,15 @@ func TestWhenAgentsVisitADistro(t *testing.T) {
 	begins(both, both)
 	begins(both, nil)
 
-	delete(v.under, "Ubuntu") // the agent has left it, so that it can stop
-	v.notBefore["Ubuntu"] = now.Add(time.Minute)
+	v.end("Ubuntu", now.Add(5*time.Minute)) // so that it can stop
 	begins(both, nil)
+	begins(nil, nil) // wsl.exe has failed
+	begins(both, nil)
+	begins(debian, nil)
 	begins(debian, nil)
 	begins(both, []string{"Ubuntu"}) // it was started again
 
-	delete(v.under, "Ubuntu") // this time it does not stop
-	v.notBefore["Ubuntu"] = now.Add(40 * time.Second)
+	v.end("Ubuntu", now.Add(40*time.Second)) // this time it does not stop
 	begins(both, nil)
 	begins(both, nil)
 	begins(both, []string{"Ubuntu"})

@@ -25,7 +25,7 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 		distro string
 		wait   time.Duration
 	}
-	v := visits{under: map[string]bool{}, notBefore: map[string]time.Time{}}
+	v := newVisits()
 	ends := make(chan ended)
 	timer := time.NewTimer(0)
 	for {
@@ -33,8 +33,7 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case e := <-ends:
-			delete(v.under, e.distro)
-			v.notBefore[e.distro] = time.Now().Add(e.wait)
+			v.end(e.distro, time.Now().Add(e.wait))
 			timer.Reset(min(e.wait, alone))
 			continue
 		case <-timer.C:
@@ -64,17 +63,34 @@ func (r *Recorder) WatchWSL(stop <-chan struct{}) {
 
 // visits are the stays of an agent in a distro.
 type visits struct {
-	under     map[string]bool      // the ones that go on, by distro
-	notBefore map[string]time.Time // when the next one may begin
+	under  map[string]bool   // the ones that go on, by distro
+	pauses map[string]*pause // before the next one
+}
+
+type pause struct {
+	until  time.Time
+	missed bool // whether the distro did not run at the last look
+}
+
+func newVisits() *visits { return &visits{under: map[string]bool{}, pauses: map[string]*pause{}} }
+
+func (v *visits) end(distro string, until time.Time) {
+	delete(v.under, distro)
+	v.pauses[distro] = &pause{until: until}
 }
 
 // begin returns the distros that an agent should go to now.
 func (v *visits) begin(running []string, now time.Time) (names []string) {
-	// The wait is over for those that have stopped: if they run again, it is
-	// because someone wants to use them.
-	maps.DeleteFunc(v.notBefore, func(name string, _ time.Time) bool { return !slices.Contains(running, name) })
+	// The pause is over for those that have stopped: if they run again, it is
+	// because someone wants to use them. That takes two looks, because when
+	// wsl.exe fails, it looks as if none was running.
+	maps.DeleteFunc(v.pauses, func(name string, p *pause) bool {
+		before := p.missed
+		p.missed = !slices.Contains(running, name)
+		return before && p.missed
+	})
 	for _, name := range running {
-		if !v.under[name] && !now.Before(v.notBefore[name]) {
+		if p := v.pauses[name]; !v.under[name] && (p == nil || !now.Before(p.until)) {
 			v.under[name] = true
 			names = append(names, name)
 		}

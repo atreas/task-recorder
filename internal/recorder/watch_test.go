@@ -77,7 +77,10 @@ func TestAShortageOfMemoryIsNotRepeated(t *testing.T) {
 		{1.9, time.Hour, 1}, // only half is left
 		{0, time.Hour, 1},
 		{10, time.Hour, 0},
-		{3.5, time.Hour, 1}, // it starts over
+		{3.5, 2 * time.Minute, 1}, // it starts over
+		{10, 5 * time.Minute, 0},
+		{3.5, 2 * time.Minute, 0}, // the last warning is not old yet
+		{3.5, time.Hour, 1},
 	} {
 		if got := has(step.left, step.during); len(got) != step.want {
 			t.Errorf("step %d, %v GB left: warned %q, want %d", i, step.left, got, step.want)

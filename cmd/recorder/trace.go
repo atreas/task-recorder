@@ -44,12 +44,12 @@ func traceNetwork(dir string) error {
 	if err != nil {
 		return errors.Join(err, to.report(recorder.NetworkReport{Error: err.Error()}))
 	}
-	defer t.Stop()
 	second := time.NewTicker(time.Second)
 	defer second.Stop()
 	for failures := 0; failures < mostFailures; {
 		select {
 		case <-t.Ended():
+			// No Stop: a newer copy may have replaced this trace with its own.
 			return to.report(recorder.NetworkReport{Error: "another program has ended the network trace"})
 		case <-second.C:
 		}
@@ -59,6 +59,7 @@ func traceNetwork(dir string) error {
 			failures++
 		}
 	}
+	t.Stop()
 	return nil
 }
 
