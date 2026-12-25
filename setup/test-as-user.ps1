@@ -20,12 +20,15 @@ Add-LocalGroupMember -SID S-1-5-32-545 -Member ordinary # Users
 # folders. The modules of PowerShell 7 are not for Windows PowerShell.
 $script = Join-Path $env:RUNNER_TEMP 'as-user.ps1'
 @"
-`$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-`$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-`$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+`$ErrorActionPreference = 'Stop' # or an error in the test would count as success
+`$user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+`$env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`$user").ProfileImagePath
+`$env:APPDATA = "`$env:USERPROFILE\AppData\Roaming"
+`$env:LOCALAPPDATA = "`$env:USERPROFILE\AppData\Local"
 `$env:TEMP = `$env:TMP = "`$env:LOCALAPPDATA\Temp"
 `$env:PSModulePath = "`$PSHOME\Modules"
 New-Item `$env:TEMP -ItemType Directory -Force | Out-Null
+Write-Host "In `$env:USERPROFILE, administrator: `$(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))"
 & '$PSScriptRoot\test.ps1' -Published '$Published'
 "@ | Set-Content $script
 $output = Join-Path $env:RUNNER_TEMP 'as-user'
