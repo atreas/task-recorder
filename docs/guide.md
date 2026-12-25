@@ -107,4 +107,4 @@ With the portable zip:
 2. Right-click the four bars in the notification area and choose **Quit and stop recording**.
 3. Delete the two programs, and the folder `%LOCALAPPDATA%\TaskRecorder` with the history.
 
-Nothing else stays behind, neither in Windows nor in WSL.
+Nothing else stays behind, neither in Windows nor in WSL. Only the last demo may still be in the temporary folder of Windows.

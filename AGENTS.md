@@ -22,6 +22,8 @@ powershell.exe -c "& ([scriptblock]::Create((irm https://github.com/atreas/task-
 
 3. **Check.** It worked if the exit code is 0 and the output says `is installed and recording`. That output also says how to open Task Recorder, whether it starts at sign-in, and how to remove it. Pass that on.
 
+   It can also say that **the setup window is open**. That happens inside the desktop app of Claude and similar ones, because Windows hides what is installed from there. Then ask them to choose **Install** in that window, which also asks about signing in.
+
 What helps to know:
 
 - [install.ps1](install.ps1) is short. Read it first if you want to know what it does: it downloads the setup program of the latest release, compares it with the published checksum, runs it without a window, and waits until something is being recorded.
@@ -35,6 +37,8 @@ What helps to know:
 ```
 powershell.exe -c "cmd /c (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.atreas.task-recorder_is1').QuietUninstallString"
 ```
+
+It says nothing. Exit code 0 means that it worked, 1 that Task Recorder did not end: ask them to right-click its four bars in the notification area and choose **Quit and stop recording**, and try again. If the setup window was needed to install it, ask them to use **Settings > Apps** instead of this command.
 
 This keeps what was recorded and the settings, in `%LOCALAPPDATA%\TaskRecorder`. Delete that folder only if they ask for it.
 

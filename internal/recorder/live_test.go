@@ -101,18 +101,18 @@ func TestProcessesKeepTheirRow(t *testing.T) {
 		return x.Members.Processes
 	}
 	busy.Owner, small.Owner = "n:build", "n:build"
-	if rows := step(0); !slices.Equal(keysOf(rows), []string{keyOf(busy)}) || !rows[0].Live || rows[0].particulars == nil || rows[0].PID != 20 {
+	if rows := step(0); !slices.Equal(keysOf(rows), []string{keyOf(busy), keyOf(small)}) || !rows[0].Live || rows[0].particulars == nil || rows[0].PID != 20 {
 		t.Errorf("rows %+v", keysOf(rows))
 	}
 	busy.Mem = 0 // it does nothing now, but it still runs
-	if rows := step(r.last); !slices.Equal(keysOf(rows), []string{keyOf(busy)}) || !rows[0].Live || rows[0].identity != nil {
+	if rows := step(r.last); !slices.Equal(keysOf(rows), []string{keyOf(busy), keyOf(small)}) || !rows[0].Live || rows[0].identity != nil {
 		t.Errorf("rows %+v", keysOf(rows))
 	}
 	delete(pc.procs, busy.PID)
-	if rows := step(r.last); len(rows) != 0 {
+	if rows := step(r.last); !slices.Equal(keysOf(rows), []string{keyOf(small)}) {
 		t.Errorf("rows %+v", keysOf(rows))
 	}
-	if len(r.seen.wantMembers) != 0 {
+	if len(r.seen.wantMembers) != 1 {
 		t.Errorf("it remembers processes that have ended: %v", r.seen.wantMembers)
 	}
 }
@@ -231,5 +231,26 @@ func TestDescribe(t *testing.T) {
 	}
 	if x := r.describe("@win|9|9"); x != nil {
 		t.Errorf("a process that is not there: %+v", x)
+	}
+}
+
+// A small process that starts while its app is being looked at gets a row too.
+func TestNewProcessesAppearInTheirApp(t *testing.T) {
+	r, pc := newTest(t)
+	pc.start(20, "a.exe", 90)
+	r.Step(boot)
+	pc.procs[20].Owner, pc.procs[20].Redefine = "n:a", true
+	r.Step(boot.Add(seconds(1)))
+	const app = "@win|n:a"
+	r.members(span{boot.UnixMilli(), 1000, 1}, "", app)
+
+	pc.start(24, "a.exe", 90).Owner = "n:a"
+	r.Step(boot.Add(seconds(2)))
+	live, err := r.live(t.Context(), liveRequest{group: app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(live.Members.Processes); n != 2 || live.Members.Total != 2 {
+		t.Errorf("%d of %d processes have a row", n, live.Members.Total)
 	}
 }

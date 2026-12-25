@@ -102,6 +102,7 @@ Filename: "{app}\{#Window}"; Description: "Open {#Name}"; Flags: postinstall now
 [Code]
 const
   WM_CLOSE = $0010;
+  StillRunning = '{#Name} is still running. Please right-click its four bars in the notification area, choose "Quit and stop recording", and try again.';
 
 { True for a first installation. An update leaves it as it is now. }
 function ShouldStartAtSignIn: Boolean;
@@ -159,17 +160,25 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   if not EndTaskRecorder then
-    Result := '{#Name} is still running. Please right-click its four bars in the notification area, choose "Quit and stop recording", and try again.';
+    Result := StillRunning;
 end;
 
+{ If the recorder does not end, nothing may be removed, or it would go on
+  recording out of sight. That happens if someone started it as administrator.
+  Abort makes the exit code 1. }
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Recorded: String;
 begin
   Recorded := ExpandConstant('{localappdata}\TaskRecorder');
   case Step of
-    usUninstall:
-      EndTaskRecorder;
+    usAppMutexCheck:
+      if not EndTaskRecorder then
+      begin
+        if not UninstallSilent then
+          MsgBox(StillRunning, mbError, MB_OK);
+        Abort;
+      end;
     usPostUninstall:
       if not UninstallSilent and DirExists(Recorded) and
         (MsgBox('Do you also want to delete what was recorded, and your settings?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then

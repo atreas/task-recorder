@@ -120,7 +120,7 @@ func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total i
 	put := func(p *process.Proc, length int64) {
 		if k := key(p.Source, &p.Def); k != "" {
 			total++
-			if single && r.standsOut(p, length) {
+			if single && (group != "" && len(keep) < fewMembers || r.standsOut(p, length)) {
 				keep[k] = true // from now on, or its row would come and go
 			}
 		}
