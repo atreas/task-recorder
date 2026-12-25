@@ -74,7 +74,7 @@ func TestLevelsAndTip(t *testing.T) {
 	if want := (tray.Levels{.4, .5, .01, .08}); levels != want {
 		t.Errorf("levels %v, want %v", levels, want)
 	}
-	for _, want := range []string{"CPU 40%", "Memory 50%", "Disk 1%, 1.0 MB/s", "Network 8%, 8.0 Mb/s", "WSL memory 6.0 of 16.0 GB"} {
+	for _, want := range []string{"CPU 40%", "Memory 8.0 of 16.0 GB", "Disk 1%, 1.0 MB/s", "Network 8%, 8.0 Mb/s", "WSL memory 6.0 of 16.0 GB"} {
 		if !strings.Contains(tip, want) {
 			t.Errorf("%q does not say %q", tip, want)
 		}
