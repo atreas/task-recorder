@@ -22,7 +22,7 @@ body:
     id: version
     attributes:
       label: Version of Task Recorder
-      description: Right-click TaskRecorder.exe, then Properties, Details
+      description: Settings > Apps shows it. Without the setup program, right-click TaskRecorder.exe, then Properties, Details
     validations: { required: true }
   - type: textarea
     id: system

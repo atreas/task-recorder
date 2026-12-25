@@ -9,6 +9,7 @@ You need Windows, [Go](https://go.dev/dl/) and the [.NET SDK](https://dotnet.mic
 ```powershell
 .\build.ps1          # builds dist\TaskRecorder.exe and dist\TaskRecorderBackground.exe
 .\build.ps1 -Test    # and runs the tests
+.\build.ps1 -Package # and makes the setup program and the zip in dist\release
 dist\TaskRecorder.exe --demo
 ```
 
@@ -22,6 +23,7 @@ The demo runs next to an installed Task Recorder without touching its history. U
 |---|---|
 | `go test ./...` | on Windows the recorder, with an end-to-end run of the demo; on Linux or in WSL the agent |
 | `dotnet test window/TaskRecorder.Tests` | the window |
+| `setup\test.ps1` | the setup program: installs, updates and removes it for real, so it refuses to run where Task Recorder is installed; CI does it |
 | `go test -fuzz FuzzReadSegment ./internal/history` | the history reader against damaged files |
 | `go test -fuzz FuzzParse ./internal/agentproto` | the messages of the agent |
 | `go test -fuzz FuzzCommand ./internal/redact` | hiding secrets in command lines |
@@ -34,6 +36,12 @@ The tests of the agent and of stopping processes only stop processes that they s
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 dotnet tool restore; dotnet csharpier format window
 ```
+
+The setup program is a script for [Inno Setup](https://jrsoftware.org/isinfo.php), which `build.ps1` downloads when it needs it. The commands in [README.md](README.md) and [AGENTS.md](AGENTS.md) are part of the product: `setup\test.ps1` takes them from there word for word.
+
+## Release
+
+Add the version to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v1.2.3`. [GitHub](.github/workflows/release.yml) builds and tests it and drafts a release with that part of the changelog. When the draft is published, [another run](.github/workflows/published.yml) installs it with the command from the README.
 
 ## Style
 
