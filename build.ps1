@@ -9,13 +9,18 @@ Needs Go and the .NET SDK, on the PATH or in .\.toolchain\go and
 .PARAMETER Test
 Also runs all tests that work on Windows.
 
+.PARAMETER Package
+Also makes the files of a release in .\dist\release. The first time, this
+downloads the compiler of the setup program into .\.toolchain.
+
 .PARAMETER Version
-The version number of the window's program file.
+The version number of the programs. Only a release has one.
 #>
 [CmdletBinding()]
 param(
     [switch]$Test,
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.0.0'
+    [switch]$Package,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.0.0'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -23,6 +28,25 @@ Set-StrictMode -Version Latest
 function Invoke-Tool([string]$Name, [string[]]$Arguments) {
     & $Name @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Name $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
+}
+
+# Returns the compiler of the setup program: the same one on every PC, checked by
+# its hash, and only unpacked, not installed.
+function Get-SetupCompiler {
+    $release = '7.1.1'
+    $hash = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+    $folder = "$PSScriptRoot\.toolchain\innosetup-$release"
+    if (-not (Test-Path "$folder\ISCC.exe")) {
+        $download = "$PSScriptRoot\.toolchain\innosetup-$release.exe"
+        New-Item -ItemType Directory -Force (Split-Path $download) | Out-Null
+        $ProgressPreference = 'SilentlyContinue' # drawing it takes longer than the download
+        Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-$($release.Replace('.', '_'))/innosetup-$release-x64.exe" -OutFile $download -UseBasicParsing
+        if ((Get-FileHash $download -Algorithm SHA256).Hash -ne $hash) { throw "$download is not the file it should be" }
+        $unpack = Start-Process $download '/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NOICONS', "/DIR=`"$folder`"" -PassThru -Wait
+        if ($unpack.ExitCode -ne 0) { throw "Inno Setup could not be unpacked, exit code $($unpack.ExitCode)" }
+        Remove-Item $download
+    }
+    "$folder\ISCC.exe"
 }
 
 $before = @{}
@@ -47,6 +71,8 @@ try {
 
     Write-Host 'Recorder'
     Set-BuildVariable GOOS windows
+    # Its icon and name for lists such as "Startup apps"
+    Invoke-Tool go run, github.com/tc-hib/go-winres@v0.3.3, simply, --out, cmd/recorder/resources, --arch, amd64, --manifest, none, --icon, window/TaskRecorder/app.ico, --file-description, 'Task Recorder', --product-name, 'Task Recorder', --file-version, $Version, --product-version, $Version
     Invoke-Tool go build, -trimpath, -ldflags, '-s -w -H windowsgui', -o, dist/TaskRecorderBackground.exe, ./cmd/recorder
 
     Write-Host 'Window'
@@ -59,7 +85,17 @@ try {
     finally { Pop-Location }
     if ($Test) { Invoke-Tool go test, ./... }
 
-    Get-ChildItem dist | Select-Object Name, Length
+    if ($Package) {
+        Write-Host 'Release'
+        Remove-Item dist/release -Recurse -ErrorAction Ignore
+        Invoke-Tool (Get-SetupCompiler) '/Qp', "/DVersion=$Version", setup/TaskRecorder.iss
+        Compress-Archive dist/*.exe, LICENSE dist/release/TaskRecorder-Portable.zip
+        Copy-Item install.ps1 dist/release
+        $sums = Get-ChildItem dist/release | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+        $sums | Set-Content dist/release/SHA256SUMS.txt -Encoding ascii
+    }
+
+    Get-ChildItem dist -File -Recurse | Select-Object Name, Length
 }
 finally {
     foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }

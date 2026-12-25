@@ -1,0 +1,152 @@
+<#
+.SYNOPSIS
+Installs, updates and removes Task Recorder for real, with the commands from
+the documentation.
+
+.DESCRIPTION
+Run "build.ps1 -Package" first. This is meant for the clean PCs of GitHub. It
+refuses to run where Task Recorder is installed, because it would remove it.
+
+.PARAMETER Published
+Installs the latest release from GitHub instead of .\dist\release.
+#>
+[CmdletBinding()]
+param([switch]$Published)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$repository = Split-Path $PSScriptRoot
+$release = "$repository\dist\release"
+$github = 'https://github.com/atreas/task-recorder/releases/latest/download'
+$address = if ($Published) { $github } else { 'http://localhost:48620' }
+$programs = "$env:LOCALAPPDATA\Programs\TaskRecorder"
+$data = "$env:LOCALAPPDATA\TaskRecorder"
+$shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Task Recorder.lnk"
+$windows = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
+$registration = "$windows\Uninstall\io.github.atreas.task-recorder_is1"
+$startupSwitch = "$windows\Explorer\StartupApproved\Run"
+
+if ((Test-Path $registration) -or (Test-Path $programs) -or (Test-Path $data) -or (Get-Process TaskRecorder*)) {
+    throw 'Task Recorder is on this PC. This test would remove it.'
+}
+
+$failures = 0
+function Assert-That([string]$What, [bool]$IsTrue) {
+    Write-Host "  $(if ($IsTrue) { 'ok    ' } else { 'WRONG ' }) $What"
+    if (-not $IsTrue) { $script:failures++ }
+}
+
+# Finds a command in the documentation and runs it as it stands there, except
+# for where it gets everything from.
+function Invoke-Documented([string]$File, [string]$Like, [string]$From = $address) {
+    $command = Get-Content "$repository\$File" | Where-Object { $_ -like $Like } | Select-Object -First 1
+    if (-not $command) { throw "$File has no command like $Like" }
+    $output = @() # stays like this if the command says nothing
+    cmd /c "$($command.Trim().Replace($github, $From)) 2>&1" | Tee-Object -Variable output | Out-Host
+    [pscustomobject]@{ Succeeded = $LASTEXITCODE -eq 0; Output = $output -join "`n" }
+}
+
+$install = 'README.md', 'powershell.exe -c "irm *'
+$installOff = 'AGENTS.md', 'powershell.exe -c "*-Startup Off"'
+$remove = 'AGENTS.md', 'powershell.exe -c "*QuietUninstallString*'
+
+function Get-Recorder { @(Get-Process TaskRecorderBackground -ErrorAction Ignore) }
+
+function Get-StartupEntry { Get-ItemProperty "$windows\Run" -Name TaskRecorder -ErrorAction Ignore | ForEach-Object TaskRecorder }
+
+function Invoke-Recorder([string]$Path, [hashtable]$Body) {
+    $connect = Get-Content "$data\connect.json" -Raw | ConvertFrom-Json
+    $request = @{ Uri = "http://127.0.0.1:$($connect.port)/api/$Path"; Headers = @{ 'X-Task-Recorder' = $connect.key } }
+    if ($Body) { $request += @{ Method = 'Post'; Body = ConvertTo-Json $Body } }
+    Invoke-RestMethod @request
+}
+
+# Stands in for GitHub. Like there, no type says that a script is text.
+$server = if (-not $Published) {
+    Start-Job {
+        $listener = New-Object Net.HttpListener
+        $listener.Prefixes.Add("$using:address/")
+        $listener.Start()
+        while ($true) {
+            $request = $listener.GetContextAsync()
+            while (-not $request.Wait(200)) { } # one long wait could not be stopped
+            $context = $request.Result
+            $folder, $name = $context.Request.Url.LocalPath -split '/(?=[^/]*$)'
+            if (Test-Path "$using:release\$name" -PathType Leaf) {
+                $bytes = [IO.File]::ReadAllBytes("$using:release\$name")
+                if ($name -eq 'install.ps1') {
+                    $script = [Text.Encoding]::ASCII.GetString($bytes).Replace($using:github, "$using:address$folder")
+                    $bytes = [Text.Encoding]::ASCII.GetBytes($script)
+                }
+                if ($name -like '*.exe' -and $folder -eq '/damaged') { $bytes[1000] = $bytes[1000] -bxor 1 }
+                $context.Response.ContentType = 'application/octet-stream'
+                $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+            }
+            else { $context.Response.StatusCode = 404 }
+            $context.Response.Close()
+        }
+    }
+}
+try {
+    # The server takes a moment to start.
+    for ($i = 1; $true; $i++) {
+        try { Invoke-WebRequest "$address/SHA256SUMS.txt" -UseBasicParsing | Out-Null; break }
+        catch { if ($i -eq 50) { throw } else { Start-Sleep -Milliseconds 200 } }
+    }
+
+    if (-not $Published) {
+        Write-Host 'A damaged download'
+        $result = Invoke-Documented @install "$address/damaged"
+        Assert-That 'is refused for its checksum' (-not $result.Succeeded -and $result.Output -like '*does not match its published checksum*')
+        Assert-That 'and nothing is installed' (-not (Test-Path $programs))
+    }
+
+    Write-Host 'First installation'
+    Assert-That 'succeeds' (Invoke-Documented @install).Succeeded
+    Assert-That 'one recorder runs, from its folder' ((Get-Recorder).Path -eq "$programs\TaskRecorderBackground.exe")
+    Assert-That 'it is in the Start menu' (Test-Path $shortcut)
+    Assert-That 'Windows lists it with its version' ("$((Get-ItemProperty $registration).DisplayVersion).0" -eq (Get-Item "$programs\TaskRecorder.exe").VersionInfo.FileVersion)
+    Assert-That 'it starts at sign-in' ((Get-StartupEntry) -eq "`"$programs\TaskRecorderBackground.exe`" --background")
+    Assert-That 'and knows it' (Invoke-Recorder status).autostart
+
+    Write-Host 'Update, after start at sign-in was turned off in the program, with the window open'
+    Invoke-Recorder settings @{ autostart = $false } | Out-Null
+    Start-Process "$programs\TaskRecorder.exe"
+    $window = @(Get-Process TaskRecorder)
+    $before = (Get-Recorder).Id
+    $history = @(Get-ChildItem "$data\history" -Recurse -File).Count
+    Assert-That 'succeeds' (Invoke-Documented @install).Succeeded
+    Assert-That 'the window was closed' (-not ($window | Where-Object { -not $_.HasExited }))
+    Assert-That 'one new recorder runs' (@(Get-Recorder).Count -eq 1 -and (Get-Recorder).Id -ne $before)
+    Assert-That 'the history is kept' ($history -gt 0 -and @(Get-ChildItem "$data\history" -Recurse -File).Count -ge $history)
+    Assert-That 'it still does not start at sign-in' (-not (Get-StartupEntry))
+
+    Write-Host 'Update, after it was turned on in the program and off in Task Manager'
+    Invoke-Recorder settings @{ autostart = $true } | Out-Null
+    Assert-That 'the program knows the first' (Invoke-Recorder status).autostart
+    New-Item $startupSwitch -Force | Out-Null
+    Set-ItemProperty $startupSwitch TaskRecorder ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    Assert-That 'and the second' (-not (Invoke-Recorder status).autostart)
+    Assert-That 'succeeds' (Invoke-Documented @install).Succeeded
+    Assert-That 'it still does not start at sign-in' (-not (Invoke-Recorder status).autostart)
+
+    Write-Host 'Removal'
+    Assert-That 'succeeds' (Invoke-Documented @remove).Succeeded
+    for ($i = 0; (Test-Path $programs) -and $i -lt 100; $i++) { Start-Sleep -Milliseconds 100 }
+    Assert-That 'the programs are gone' (-not (Test-Path $programs))
+    Assert-That 'nothing runs' (-not (Get-Process TaskRecorder*))
+    Assert-That 'neither the Start menu nor Windows lists it' (-not (Test-Path $shortcut) -and -not (Test-Path $registration))
+    Assert-That 'the history is kept' (Test-Path "$data\history")
+
+    Write-Host 'Installation without start at sign-in'
+    Assert-That 'succeeds' (Invoke-Documented @installOff).Succeeded
+    Assert-That 'it does not start at sign-in' (-not (Get-StartupEntry))
+    Invoke-Recorder settings @{ autostart = $true } | Out-Null
+    Invoke-Documented @remove | Out-Null
+    for ($i = 0; (Test-Path $programs) -and $i -lt 100; $i++) { Start-Sleep -Milliseconds 100 }
+    Assert-That 'turned on later, the entry is removed all the same' (-not (Get-StartupEntry))
+}
+finally {
+    if ($server) { Remove-Job $server -Force }
+}
+if ($failures) { throw "$failures checks failed" }
