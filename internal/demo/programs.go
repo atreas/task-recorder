@@ -91,8 +91,9 @@ func windowsPrograms() []*program {
 	)
 	list := []*program{
 		{pid: 612, name: "explorer.exe", exe: `C:\Windows\explorer.exe`, use: steady(load{.03, 190, 0, 0})},
+		// A scan starts in the middle of the video call.
 		{pid: 2204, name: "MsMpEng.exe", exe: `C:\ProgramData\Microsoft\Windows Defender\Platform\MsMpEng.exe`,
-			use: every(3*time.Hour, 20*time.Minute, 9*time.Minute, load{.05, 280, .1, 0}, load{1.6, 420, 38, 0})},
+			use: at(-160*time.Minute, -147*time.Minute, load{.05, 280, .1, 0}, load{6, 420, 60, 0})},
 		{pid: 3020, name: "vmmem", vm: true, use: steady(load{})},
 		{pid: 4100, ppid: 612, name: "Code.exe", exe: local + `Microsoft VS Code\Code.exe`, use: steady(load{.35, 640, .3, .1})},
 		{pid: 7010, ppid: 612, name: "PhotoStudio.exe", text: "Photo Studio", exe: apps + `Photo Studio\PhotoStudio.exe`,
@@ -105,6 +106,9 @@ func windowsPrograms() []*program {
 			use: at(-11*time.Hour, -10*time.Hour-20*time.Minute, load{.01, 90, 0, 0}, load{1.1, 540, 210, 62})},
 		{pid: 7810, ppid: 612, name: "node.exe", exe: apps + `nodejs\node.exe`, cmd: `node server.js --port 8080`, folder: `C:\Projects\weather-app`, repo: `C:\Projects\weather-app`,
 			use: steady(load{.12, 210, .1, .4})},
+		// A build takes the whole processor for a while.
+		{pid: 7840, ppid: 612, name: "node.exe", exe: apps + `nodejs\node.exe`, cmd: `node build.js --release`, folder: `C:\Projects\weather-app`, repo: `C:\Projects\weather-app`,
+			from: -11 * time.Minute, to: -8 * time.Minute, use: steady(load{13, 1700, 60, 0})},
 	}
 	const chrome = apps + `Google\Chrome\Application\chrome.exe`
 	list = append(list, &program{pid: 5000, ppid: 612, name: "chrome.exe", exe: chrome, use: steady(load{.2, 420, .1, .6})})

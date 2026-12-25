@@ -242,6 +242,7 @@ func (w *World) linux(at time.Time) (messages []any) {
 	t, seconds := at.Sub(w.now), at.Sub(w.wsl.at).Seconds()
 	w.wsl.at = at
 	inside := load{threads: .1, memory: 700}
+	var used []*agentproto.Usage
 	if len(w.wsl.running) == 0 {
 		messages = append(messages, agentproto.Boot{ID: "demo"})
 		for id, title := range sessionTitles {
@@ -262,21 +263,26 @@ func (w *World) linux(at time.Time) (messages []any) {
 		}
 		l := x.at(t)
 		inside.add(l)
-		messages = append(messages, &agentproto.Usage{PID: int(x.pid), CPU: uint64(l.threads * seconds * 1e6), Mem: uint64(l.memory * 1024),
-			Disk: uint64(l.disk * seconds * 1e6), Net: uint64(l.net * seconds * mbps)})
+		u := &agentproto.Usage{PID: int(x.pid), CPU: uint64(l.threads * seconds * 1e6), Mem: uint64(l.memory * 1024),
+			Disk: uint64(l.disk * seconds * 1e6), Net: uint64(l.net * seconds * mbps)}
+		used, messages = append(used, u), append(messages, u)
 	}
+	// What does not fit into the memory is swapped out, the same share of all.
+	swapped := max(0, inside.memory-vmMB*.985)
+	for _, u := range used {
+		u.Swap = uint64(float64(u.Mem) * swapped / inside.memory)
+		u.Mem -= u.Swap
+	}
+	inside.memory -= swapped
 	if t >= floodEnd-20*time.Second && t < floodEnd && !w.oomSeen {
 		w.oomSeen = true
 		messages = append(messages, agentproto.OOM{Name: "chrome", Mem: 412 << 10})
 	}
-	messages = append(messages, w.vmCounters(inside, seconds), agentproto.Frame{Time: at.Sub(w.booted).Milliseconds()})
+	messages = append(messages, w.vmCounters(inside, swapped, seconds), agentproto.Frame{Time: at.Sub(w.booted).Milliseconds()})
 	return messages
 }
 
-func (w *World) vmCounters(l load, seconds float64) *agentproto.VM {
-	const room = vmMB * .985 // what does not fit is swapped out
-	swapped := max(0, l.memory-room)
-	l.memory -= swapped
+func (w *World) vmCounters(l load, swapped, seconds float64) *agentproto.VM {
 	w.inside = l
 	c := &w.counters
 	c.CPU += uint64(l.threads * seconds * 1e6)
