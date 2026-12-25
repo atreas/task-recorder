@@ -38,7 +38,7 @@ An installed Task Recorder asks GitHub every six hours for the number of the lat
 
 - **Turn it off** in the setup program, under **Alerts and settings**, or with `-Updates Off` for `install.ps1`. Then it asks nothing. The portable copy never does.
 - **Whoever can publish a release here can run code on your PC**, as with every program that updates itself. The connection is encrypted, and the checksum finds damage, but neither would help against someone who has taken over the repository. If that is too much trust for you, turn updates off and check each release with `gh attestation verify`.
-- **It never goes back** to an older version. A failed update is tried again after a day, and the old version goes on recording.
+- **It never goes back** to an older version. If a new version does not start, the setup program puts the old one back, which goes on recording. It tries that version again after a day.
 
 ## Rights
 

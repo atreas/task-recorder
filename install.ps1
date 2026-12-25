@@ -87,6 +87,9 @@ param([string]$Startup, [string]$Updates) # ValidateSet would fail in iex
         if ($process.ExitCode -eq 7) {
             throw 'The running Task Recorder did not end. Right-click its four bars in the notification area, choose "Quit and stop recording", and try again.'
         }
+        if ($process.ExitCode -eq 100) {
+            throw "The new version did not start, so the one before is back. The last lines of $env:LOCALAPPDATA\TaskRecorder\recorder.log may say why."
+        }
         if ($process.ExitCode -ne 0) { throw "The setup program failed with exit code $($process.ExitCode). $log says why." }
     }
     finally {

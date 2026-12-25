@@ -135,6 +135,15 @@ try {
         }
         Start-Process "$programs\TaskRecorderBackground.exe" '--background'
         Start-Sleep 5
+        $old = (Get-FileHash "$programs\TaskRecorderBackground.exe").Hash
+        $obstacle = New-Item "$data\connect.json.new" -ItemType Directory # no recorder can start now
+        $result = Invoke-Documented @install
+        Assert-That 'if the new version does not start, the update fails' (-not $result.Succeeded -and $result.Output -like '*the one before is back*')
+        Assert-That 'and the older version is back' ((Get-FileHash "$programs\TaskRecorderBackground.exe").Hash -eq $old)
+        Remove-Item $obstacle
+        Get-Process TaskRecorder* | Stop-Process -Force
+        Start-Process "$programs\TaskRecorderBackground.exe" '--background'
+        Start-Sleep 5
         Assert-That 'an older version runs' ((Invoke-Recorder status).version -eq '0.0.1')
         $current = $null
         for ($i = 0; $current -ne $version -and $i -lt 120; $i++) {
@@ -143,6 +152,7 @@ try {
         }
         Assert-That 'after a while it is the latest' ($current -eq $version)
         Assert-That 'one recorder runs' (@(Get-Recorder).Count -eq 1)
+        Assert-That 'and no window has opened' (-not (Get-Process TaskRecorder -ErrorAction Ignore))
         Assert-That 'the history is kept' (Test-Beginning $history)
         Assert-That 'it still starts at sign-in' (Invoke-Recorder status).autostart
         Get-Content "$data\recorder.log" -Tail 5 | Out-Host

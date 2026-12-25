@@ -201,16 +201,15 @@ var updates = winapi.Switch{Key: `Software\TaskRecorder`, Name: "Updates", Defau
 
 // newUpdater returns nil for a copy that the setup program has not installed.
 func newUpdater(dir string) *update.Updater {
-	self, err := os.Executable()
-	if err != nil || version == "0.0.0" || !winapi.Installed(setupID) {
+	if version == "0.0.0" || !winapi.Installed(setupID) {
 		return nil
 	}
 	return &update.Updater{
 		Version: version, Releases: releases, Dir: dir, On: updates.On,
-		// The setup program would close it.
-		InUse: func() bool { return winapi.IsRunning(filepath.Join(filepath.Dir(self), windowFile)) },
+		// The setup program would close it, and a demo as well.
+		InUse: func() bool { return winapi.IsRunning(windowFile) },
 		Install: func(setup, log string) error {
-			c := exec.Command(setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG="+log)
+			c := exec.Command(setup, "/SELF=yes", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG="+log)
 			if err := c.Start(); err != nil {
 				return err
 			}

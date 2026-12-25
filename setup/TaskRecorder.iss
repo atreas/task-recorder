@@ -7,6 +7,7 @@
 ;   /MERGETASKS="startup,updates"   start at sign-in, install updates by
 ;                                   itself; "!startup" or "!updates" for not
 ;   /DIR="x:\folder"                another folder
+;   /SELF=yes                       the recorder updates itself
 
 #ifndef Version
   #error Please use "build.ps1 -Package"
@@ -105,9 +106,10 @@ Root: HKCU; Subkey: "{#SettingsKey}"; ValueName: "{#UpdatesName}"; ValueType: dw
 [Run]
 ; If someone runs the setup as administrator, the recorder still should not be
 ; one. Explorer starts it with the rights of the desktop, but passes no
-; arguments on, so this also opens the window.
-Filename: "{app}\{#Recorder}"; Parameters: "--background"; Flags: nowait; Check: not IsAdmin
-Filename: "{win}\explorer.exe"; Parameters: """{app}\{#Recorder}"""; Flags: nowait; Check: IsAdmin
+; arguments on, so this also opens the window. A recorder that updates itself
+; keeps the rights it had, and nobody sees anything.
+Filename: "{app}\{#Recorder}"; Parameters: "--background"; Flags: nowait; Check: KeepsRights
+Filename: "{win}\explorer.exe"; Parameters: """{app}\{#Recorder}"""; Flags: nowait; Check: not KeepsRights
 Filename: "{app}\{#Window}"; Description: "Open {#Name}"; Flags: postinstall nowait skipifsilent; Check: not IsAdmin
 
 [Code]
@@ -124,6 +126,11 @@ begin
   if not Result and RegValueExists(HKCU, '{#StartupKey}', '{#StartupName}') then
     Result := not (RegQueryBinaryValue(HKCU, '{#SwitchKey}', '{#StartupName}', Switch) and
       (Length(Switch) > 0) and (Ord(Switch[1]) mod 2 = 1));
+end;
+
+function KeepsRights: Boolean;
+begin
+  Result := not IsAdmin or (ExpandConstant('{param:SELF|no}') = 'yes');
 end;
 
 { True until someone turns it off. }
@@ -176,8 +183,13 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
+const
+  Registration = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1';
+
 var
   Interrupted: Boolean; { the recording, by this setup }
+  Before: String;       { the version that was installed }
+  WentBack: Boolean;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
@@ -186,20 +198,66 @@ begin
     Result := StillRunning;
 end;
 
-procedure CurStepChanged(Step: TSetupStep);
+{ Copies both programs. }
+function CopyPrograms(const Source, Destination: String): Boolean;
 begin
-  if Step = ssPostInstall then
-    Interrupted := False; { [Run] starts it }
+  Result := CopyFile(ExpandConstant(Source + '\{#Window}'), ExpandConstant(Destination + '\{#Window}'), False) and
+    CopyFile(ExpandConstant(Source + '\{#Recorder}'), ExpandConstant(Destination + '\{#Recorder}'), False);
 end;
 
-{ An update that nobody sees must not end the recording if it fails. If the
-  recorder still runs, a second one ends by itself. }
+{ The recorder shows its bars when everything else has worked. }
+function Records: Boolean;
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to 100 do
+  begin
+    Result := FindWindowByClassName('TaskRecorderTray') <> 0;
+    if Result then
+      exit;
+    Sleep(200);
+  end;
+end;
+
+{ An update that nobody sees must not end the recording, and only a recorder
+  that runs can get the next one. So if the new version does not start, for
+  whatever reason, the one before comes back. }
+procedure CurStepChanged(Step: TSetupStep);
+var
+  Code: Integer;
+begin
+  case Step of
+    ssInstall:
+      if not RegQueryStringValue(HKCU, Registration, 'DisplayVersion', Before) or not CopyPrograms('{app}', '{tmp}') then
+        Before := '';
+    ssPostInstall: { after [Run] }
+      if (Before <> '') and not Records then
+      begin
+        Log('The new version does not start.');
+        Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im {#Recorder}', '', SW_HIDE, ewWaitUntilTerminated, Code);
+        Sleep(1000);
+        WentBack := CopyPrograms('{tmp}', '{app}') and RegWriteStringValue(HKCU, Registration, 'DisplayVersion', Before);
+      end
+      else
+        Interrupted := False;
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if WentBack then
+    Result := 100;
+end;
+
+{ If the recorder still runs, a second one ends by itself. }
 procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
-  if Interrupted then
-    Exec(ExpandConstant('{app}\{#Recorder}'), '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
+  if Interrupted and KeepsRights then
+    Exec(ExpandConstant('{app}\{#Recorder}'), '--background', '', SW_SHOWNORMAL, ewNoWait, Code)
+  else if Interrupted then
+    Exec(ExpandConstant('{win}\explorer.exe'), ExpandConstant('"{app}\{#Recorder}"'), '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 { If the recorder does not end, nothing may be removed, or it would go on

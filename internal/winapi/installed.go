@@ -46,27 +46,28 @@ func (s Switch) Set(on bool) error {
 	return setValue(s.Key, s.Name, numberType, value[:])
 }
 
-// IsRunning says whether a program runs. Windows lets nobody write to its file
-// for so long.
-func IsRunning(program string) bool {
-	const sharingViolation = syscall.Errno(32)
-	h, err := open(program, syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE)
-	if err == nil {
-		CloseHandle(h)
+// IsRunning says whether a program with this file name runs, or might.
+func IsRunning(name string) bool {
+	list, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return true
 	}
-	return err == sharingViolation
+	defer CloseHandle(list)
+	p := syscall.ProcessEntry32{Size: uint32(unsafe.Sizeof(syscall.ProcessEntry32{}))}
+	for err = syscall.Process32First(list, &p); err == nil; err = syscall.Process32Next(list, &p) {
+		if strings.EqualFold(syscall.UTF16ToString(p.ExeFile[:]), name) {
+			return true
+		}
+	}
+	return err != syscall.ERROR_NO_MORE_FILES
 }
 
 // OpenUnchanging opens a file that nobody can write to, replace or delete
 // until it is closed.
 func OpenUnchanging(path string) (*os.File, error) {
-	h, err := open(path, syscall.GENERIC_READ, syscall.FILE_SHARE_READ)
+	h, err := syscall.CreateFile(UTF16(path), syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(h), path), nil
-}
-
-func open(path string, access, share uint32) (syscall.Handle, error) {
-	return syscall.CreateFile(UTF16(path), access, share, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 }

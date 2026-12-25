@@ -90,7 +90,7 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 
 ## Updating
 
-Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits, and looks again every ten minutes. `recorder.log` says when it has updated.
+Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits, and looks again every ten minutes. `recorder.log` says when it has updated, and why it could not. It does not know about a proxy that is set in Windows, so behind one, update as described below.
 
 If you have turned that off under **Alerts and settings**, or do not want to wait, run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. Either way, your history, your settings and your choices stay as they are.
 

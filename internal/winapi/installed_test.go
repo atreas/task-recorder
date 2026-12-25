@@ -36,11 +36,7 @@ func TestIsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idle := filepath.Join(t.TempDir(), "idle.exe")
-	if err := os.WriteFile(idle, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !IsRunning(self) || IsRunning(idle) || IsRunning(idle+"x") {
-		t.Errorf("this one %v, an idle one %v, one that is not there %v", IsRunning(self), IsRunning(idle), IsRunning(idle+"x"))
+	if name := filepath.Base(self); !IsRunning(name) || IsRunning("not "+name) {
+		t.Errorf("this one %v, another %v", IsRunning(name), IsRunning("not "+name))
 	}
 }
