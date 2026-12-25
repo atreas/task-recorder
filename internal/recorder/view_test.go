@@ -80,9 +80,10 @@ func (x measured) balance() (b *balance, rows []*row) {
 	b.vm.add(&vm)
 	claim := func(side string, v float64) {
 		for _, share := range []float64{.75, .25} {
-			var f figures
-			f[x.metric] = values{v * share}
-			b.add(&row{Key: side, identity: &identity{Side: side}, Values: f})
+			app := &row{Key: side, identity: &identity{Side: side}}
+			app.Values[x.metric] = values{v * share}
+			b.side(app).rows = append(b.side(app).rows, app)
+			b.claim(app)
 		}
 	}
 	claim(sideWindows, x.apps)

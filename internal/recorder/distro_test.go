@@ -201,7 +201,7 @@ func TestOneDistroReportsForAll(t *testing.T) {
 	if got := ubuntu.totals; len(got) != history.NumVMTotals || got[history.VMCPU] != 200 || got[history.VMMem] != 6<<20 {
 		t.Errorf("totals %v", got)
 	}
-	a := r.aggregate(span{now.Add(-time.Second).UnixMilli(), 1000, 1}, ownerKey, nil, false)
+	a := r.aggregate(span{now.Add(-time.Second).UnixMilli(), 1000, 1}, ownerKey, false)
 	if a.VM[history.VMCPU][0] != 200 || a.VMLength[0] != 1000 {
 		t.Errorf("the history has %v µs in %v ms", a.VM[history.VMCPU][0], a.VMLength[0])
 	}
@@ -280,7 +280,7 @@ func TestHistoryOfADistro(t *testing.T) {
 		d.say(now, &agentproto.Usage{PID: 20, Mem: 1 << 20, CPU: 500_000})
 	}
 	d.Detach(now)
-	a := r.aggregate(span{now.Add(-10 * time.Second).UnixMilli(), 1000, 12}, processKey, nil, false)
+	a := r.aggregate(span{now.Add(-10 * time.Second).UnixMilli(), 1000, 12}, processKey, false)
 	g := a.Groups[processKey("Ubuntu", &d.procs[20].Def)]
 	if g == nil {
 		t.Fatalf("groups %v", slices.Collect(maps.Keys(a.Groups)))

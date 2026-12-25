@@ -59,8 +59,7 @@ type KeyFunc func(source string, d *Def) string
 type Aggregate struct {
 	From, Step int64
 	N          int
-	ScoresOnly bool            // leave Values empty, for a first look at which groups matter
-	Only       map[string]bool // the groups to keep; nil means all
+	ScoresOnly bool // leave Values empty, for a first look at which groups matter
 	Groups     map[string]*Group
 	Length     map[string][]float64 // ms of data, by source
 	Last       int64                // end of the newest Windows tick
@@ -246,20 +245,20 @@ func (a *Aggregate) readFile(in io.Reader, source string, to int64) {
 
 // seen is a process while its segment is read.
 type seen struct {
-	group     *Group // nil if it is left out
+	group     *Group
 	def       *Def
 	mem, swap uint64
 	running   bool
 }
 
 func (p *seen) join(g *Group) {
-	if g != nil && p.running {
+	if p.running {
 		g.mem, g.swap, g.running = g.mem+p.mem, g.swap+p.swap, g.running+1
 	}
 }
 
 func (p *seen) leave() {
-	if g := p.group; g != nil && p.running {
+	if g := p.group; p.running {
 		g.mem, g.swap, g.running = g.mem-p.mem, g.swap-p.swap, g.running-1
 	}
 }
@@ -283,16 +282,13 @@ func (r *segmentReader) define(i int, d *Def) {
 		r.procs[i] = p
 	}
 	p.def = d
-	var g *Group
-	if key := r.a.key(r.source, d); r.a.Only == nil || r.a.Only[key] {
-		g = r.a.Group(key, r.source)
-		g.Def = d
-		if !r.member[g] {
-			r.member[g] = true
-			r.groups = append(r.groups, g)
-		}
+	g := r.a.Group(r.a.key(r.source, d), r.source)
+	g.Def = d
+	if !r.member[g] {
+		r.member[g] = true
+		r.groups = append(r.groups, g)
 	}
-	if g != p.group { // its owner has changed
+	if g != p.group { // it is new, or its owner has changed
 		p.leave()
 		p.join(g)
 		p.group = g
@@ -310,7 +306,7 @@ func (r *segmentReader) tick(t *Tick) {
 		}
 	}
 	for _, x := range t.Short {
-		if p := r.procs[x.Index]; p != nil && p.group != nil && p.running {
+		if p := r.procs[x.Index]; p != nil && p.running {
 			p.group.missed += t.Length - max(0, min(x.Length, t.Length))
 		}
 	}
@@ -343,9 +339,6 @@ func (r *segmentReader) entry(p *seen, e *Entry) {
 	p.leave()
 	p.mem, p.swap, p.running = e.Mem, e.Swap, true
 	p.join(p.group)
-	if p.group == nil {
-		return
-	}
 	p.group.Biggest(p.def, e.Mem)
 	for _, part := range r.parts {
 		r.a.Add(p.group, CPU, part.step, float64(e.CPU)*part.share)

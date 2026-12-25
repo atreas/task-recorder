@@ -106,32 +106,28 @@ func (r *Recorder) await(ctx context.Context, ok func() bool) error {
 }
 
 // snapshot makes an aggregate with a single step out of the last sample. With
-// a group it holds the processes in it, and total is how many there are. Both
-// mutexes are held.
+// a group only the processes in it have a key of their own, and total is how
+// many there are. Both mutexes are held.
 func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total int) {
-	key, groupOf, keep := m.key(), m.key(), r.seen.wantGroups
+	key, keep, single := m.key(), r.seen.wantGroups, m == byProcess
 	if group != "" {
-		key, keep = processKey, r.seen.wantMembers
+		key, keep, single = m.within(group), r.seen.wantMembers, true
 	}
-	single := group != "" || m == byProcess
+	shown := key
+	if single {
+		shown = only(keep, key)
+	}
 	put := func(p *process.Proc, length int64) {
-		if group != "" {
-			if groupOf(p.Source, &p.Def) != group {
-				return
-			}
+		if k := key(p.Source, &p.Def); k != "" {
 			total++
-		}
-		k := key(p.Source, &p.Def)
-		if single && p.Owner != process.OwnerVM && !keep[k] {
-			if !r.standsOut(p, length) {
-				return
+			if single && r.standsOut(p, length) {
+				keep[k] = true // from now on, or its row would come and go
 			}
-			keep[k] = true // or its row would come and go
 		}
-		addProcess(a, k, p, length)
+		addProcess(a, shown(p.Source, &p.Def), p, length)
 	}
 	length := r.windows.Length
-	a = history.NewAggregate(r.last-length, length, 1, key)
+	a = history.NewAggregate(r.last-length, length, 1, shown)
 	a.Last = r.last
 	addSource(a, history.Windows, r.windows.Totals, length)
 	for _, p := range r.cfg.Windows.Procs() {
