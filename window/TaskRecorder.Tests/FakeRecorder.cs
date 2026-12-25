@@ -145,6 +145,13 @@ internal sealed class FakeRecorder : IRecorder
         return Task.CompletedTask;
     }
 
+    public Task ClearIncidentsAsync(long until)
+    {
+        Answer("clear");
+        Status.Incidents = [.. (Status.Incidents ?? []).Where(i => i.Start > until)];
+        return Task.CompletedTask;
+    }
+
     public Task TraceNetworkAsync()
     {
         Answer("trace");

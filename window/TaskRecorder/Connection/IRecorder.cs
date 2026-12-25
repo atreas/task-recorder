@@ -27,6 +27,9 @@ public interface IRecorder
 
     Task ChangeSettingsAsync(SettingsChange change);
 
+    /// <summary>Hides the incidents that began up to a time, for good.</summary>
+    Task ClearIncidentsAsync(long until);
+
     /// <summary>Asks Windows, and so the user, for permission to see network traffic by app.</summary>
     Task TraceNetworkAsync();
 

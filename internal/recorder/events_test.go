@@ -100,3 +100,40 @@ func TestOnlyTheNewestEventsStay(t *testing.T) {
 		t.Errorf("%d events from %d", len(l.list), l.list[0].Start)
 	}
 }
+
+// What goes on after it was cleared must not come back at once.
+func TestClearedEventsStayAway(t *testing.T) {
+	l := newEventLog()
+	now := int64(1_000_000)
+	busy := func(value float64, seconds int) {
+		for range seconds {
+			now += 1000
+			l.feed(busyCPU, now, 1000, value, nobody)
+		}
+	}
+	visible := func() (n int) {
+		for _, e := range l.list {
+			if !e.Cleared {
+				n++
+			}
+		}
+		return n
+	}
+	busy(99, 10)
+	l.grew(now, "Ubuntu|s:a", "A", 6)
+	shown := now
+	l.happened(outOfMem, now+500, 2, "WSL out of memory", nil) // too late to be seen
+	if l.clear(shown); visible() != 1 {
+		t.Fatalf("%d events are left, want the one that nobody has seen", visible())
+	}
+	busy(99, 10)
+	l.grew(now, "Ubuntu|s:a", "A", 7)
+	if visible() != 1 {
+		t.Error("they came back, although nothing new has happened")
+	}
+	busy(10, 10)
+	busy(99, 10)
+	if visible() != 2 {
+		t.Error("the next time is not shown")
+	}
+}

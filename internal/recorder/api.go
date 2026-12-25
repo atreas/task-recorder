@@ -97,6 +97,7 @@ func (r *Recorder) routes() http.Handler {
 	m.HandleFunc("GET /api/threads", r.serveThreads)
 	m.HandleFunc("GET /api/status", r.serveStatus)
 	m.HandleFunc("POST /api/settings", r.serveSettings)
+	m.HandleFunc("POST /api/clear", r.serveClear)
 	m.HandleFunc("POST /api/stop", r.serveStop)
 	m.HandleFunc("POST /api/trace", r.serveTrace)
 	m.HandleFunc("POST /api/network", r.serveNetwork)
@@ -189,10 +190,30 @@ func (r *Recorder) serveStatus(w http.ResponseWriter, _ *http.Request) {
 		s.Distros = append(s.Distros, name)
 	}
 	for _, e := range r.events.list {
-		s.Events = append(s.Events, r.names.current(*e))
+		if !e.Cleared {
+			s.Events = append(s.Events, r.names.current(*e))
+		}
 	}
 	r.mu.Unlock()
 	reply(w, s)
+}
+
+// serveClear hides the events that the person has seen.
+func (r *Recorder) serveClear(w http.ResponseWriter, q *http.Request) {
+	var in struct {
+		Until int64 `json:"until"` // Unix ms
+	}
+	if !accept(w, q, &in) {
+		return
+	}
+	r.mu.Lock()
+	r.events.clear(in.Until)
+	r.mu.Unlock()
+	if err := r.save(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	reply(w, struct{}{})
 }
 
 func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {

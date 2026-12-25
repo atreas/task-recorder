@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using TaskRecorder.Connection;
@@ -207,6 +208,7 @@ public partial class MainWindow : Window
         Incidents.NowClicked += (_, _) => FollowPresent();
         Incidents.AllClicked += (_, _) => OpenIncidents();
         Incidents.Chosen += (_, incident) => JumpTo(incident);
+        Incidents.Cleared += async (_, until) => await ClearIncidentsAsync(until);
     }
 
     private void ListenToApps()
@@ -400,6 +402,19 @@ public partial class MainWindow : Window
         {
             JumpTo(incident);
         }
+    }
+
+    private async Task ClearIncidentsAsync(long until)
+    {
+        try
+        {
+            await recorder.ClearIncidentsAsync(until);
+        }
+        catch (RecorderException)
+        {
+            // What could not be cleared is still there, and the feed says if the recorder is gone.
+        }
+        feed.Refresh();
     }
 
     private void OpenSettings()
