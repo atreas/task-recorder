@@ -79,6 +79,25 @@ jobs:
       - run: dotnet restore TaskRecorder.Tests/TaskRecorder.Tests.csproj --locked-mode
       - run: dotnet test TaskRecorder.Tests/TaskRecorder.Tests.csproj --configuration Release --no-restore
 
+  setup:
+    name: Setup program (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: .github/workflows/ci.yml # it names the tools
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: window/global.json
+      - run: ./build.ps1 -Package
+      - name: Install, update and remove it with the commands from the documentation
+        run: ./setup/test.ps1
+
   scan:
     name: Linters and security (both systems)
     runs-on: ubuntu-latest
@@ -102,6 +121,11 @@ jobs:
         run: |
           GOOS=windows staticcheck ./...
           staticcheck ./...
+      # Left out, because these scripts talk to a person, and because a helper
+      # or a parameter that a nested block uses is no mistake.
+      - name: Mistakes in the PowerShell scripts
+        shell: pwsh
+        run: Invoke-ScriptAnalyzer . -Recurse -Severity Warning, Error -EnableExit -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSReviewUnusedParameter
       - name: Known vulnerabilities
         run: |
           GOOS=windows govulncheck ./...
