@@ -2,9 +2,21 @@
 
 This project follows [semantic versioning](https://semver.org).
 
+## 1.1.0, 2026-12-25
+
+The first release to download.
+
+- A setup program, with one question: whether to start when you sign in to Windows
+- Installing with one command, which AI assistants can use too
+- An app and its processes always show the same numbers. For the disk, the processes could show much more than their app
+- A click on an event shows the moment when it was in full swing, not the second it began
+- The tooltip in the notification area shows memory in GB
+- Task Recorder knows when starting at sign-in was turned off in Windows itself
+- The demo has a day worth looking at
+
 ## 1.0.0, 2026-12-25
 
-First public version.
+First public version of the source.
 
 - Records every process in Windows and WSL 2, for seven days or 500 MB
 - Groups processes by app, project folder, Docker container and Claude Code session

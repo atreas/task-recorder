@@ -24,11 +24,19 @@ Command lines can contain passwords. Before one is stored, [`redact`](internal/r
 
 Of the environment of a process, on both sides, only one variable is used: `CLAUDE_CODE_SESSION_ID`, to group what a session has started. Session titles come from the transcripts in `~/.claude`; nothing else in them is kept.
 
+## How it gets on your PC
+
+The setup program installs for you alone, in `%LOCALAPPDATA%\Programs\TaskRecorder`, without administrator rights. It adds an entry to the Start menu, one to the list of installed apps, and, if you want that, one that starts the recorder when you sign in.
+
+- **GitHub builds it**, from the source at the tag of the release, and signs a statement about that. `gh attestation verify TaskRecorder-Setup.exe --repo atreas/task-recorder` checks it.
+- **[install.ps1](install.ps1)** compares the download with the checksum in the same release. That catches a damaged file, but not someone who can change the release. The statement above does.
+- **It has no code signing certificate**, so Windows cannot name a publisher, and [may warn or refuse](README.md#if-windows-objects).
+
 ## Rights
 
 | Part | Runs as | Why |
 |---|---|---|
-| Window and recorder | you, without administrator rights | |
+| Setup program, window and recorder | you, without administrator rights | |
 | Agent inside WSL | root | only root can see the processes of all users there |
 | Network helper, off by default | administrator, after Windows asked you | Windows reveals network use by app only to administrators |
 
@@ -53,4 +61,4 @@ The window talks to the recorder on `127.0.0.1`. Because command lines are priva
 
 ## How this is checked
 
-Each change runs `staticcheck`, `govulncheck`, `gosec` and the .NET analyzers, and searches all commits for secrets. The readers of the history and of the agent's messages are fuzz-tested, and so is the code that hides secrets. The recorder has no third-party dependencies. Actions in the build are pinned to exact commits, and the packages used to compile and test the window are locked by hash.
+Each change runs `staticcheck`, `govulncheck`, `gosec` and the .NET analyzers, and searches all commits for secrets. The readers of the history and of the agent's messages are fuzz-tested, and so is the code that hides secrets. The recorder has no third-party dependencies. Actions in the build are pinned to exact commits, and what compiles and tests the window and makes the setup program is locked by hash. With each change, the setup program installs, updates and removes Task Recorder for real on a clean PC.

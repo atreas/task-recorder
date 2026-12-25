@@ -4,35 +4,81 @@
 
 [![CI](https://github.com/atreas/task-recorder/actions/workflows/ci.yml/badge.svg)](https://github.com/atreas/task-recorder/actions/workflows/ci.yml)
 
-Something made your PC crawl a minute ago, and by the time Task Manager is open it is over. Or it is still going on, and all Task Manager says is `vmmem`. Task Recorder keeps seven days of history for every process on both sides, so you can go back to that moment and see what it was.
+Something made your PC crawl a minute ago, and by the time Task Manager is open it is over. Or it is still going on, and all Task Manager says is `vmmem`. Task Recorder keeps seven days of history for every process, in Windows and inside WSL, so you can go back to that moment and see what it was.
 
-![Looking back at the moment WSL ran out of memory](docs/images/looking-back.png)
+**[Install it](#install)** with a setup program, with one command, or by asking your AI assistant.
 
-*Every screenshot here comes from the built-in demo, which records a made-up PC.*
+## Drag back to the moment it was slow
 
-## What it does
+![Dragging along the graph: ten minutes ago a build took the whole processor, half an hour ago a test run filled WSL's memory, and during a video call Windows Defender started a scan](docs/images/look-back.gif)
 
-- **Goes back in time.** Click or drag on the graph and the list shows what ran then, up to seven days ago. It marks spikes, sudden memory growth and WSL running out of memory by itself, and you can jump straight to them.
+Drag along the graph and the list goes with you. At any moment of the last seven days it shows what was using the CPU, the memory, the disk and the network right then. Click an app to see only that one, with each of its processes, their command lines, and what started them.
+
+## It marks the trouble and names the culprit
+
+![Clicking the marker "CPU busy 100%" shows the build that did it, and clicking "WSL out of memory" shows the test run that had opened 64 copies of Chrome](docs/images/alerts.gif)
+
+You do not have to know when it was. Whenever the CPU, the disk or the network is kept busy, the memory of an app jumps up, or WSL runs short of memory, Task Recorder adds a marker that says who did it. One click takes you there.
+
+For memory it does not wait until you look. You get a Windows notification while there is still time to do something:
+
+> **Fix the checkout total grew by 3.3 GB**<br>
+> It now uses 4.0 GB, up from 0.7 GB in the last 10 minutes.
+
+> **WSL has 2.0 GB of memory left**<br>
+> Using the most: Fix the checkout total 7.8 GB, Speed up image search 2.3 GB, VS Code servers 0.5 GB
+
+The guide has [everything that gets a marker](docs/guide.md#looking-back) and [the limits you can set](docs/guide.md#alerts-and-settings).
+
+*All pictures and examples here come from the built-in demo, which records a made-up PC. "Fix the checkout total" is a Claude Code session in it.*
+
+## What else it does
+
 - **Opens up `vmmem`.** Processes inside WSL stand next to those of Windows, with their CPU, memory, disk and network.
 - **Says whose they are.** Processes are grouped by what started them: an app, a project folder, a Docker container, a Claude Code session with its title. "Node.js, 14 times" becomes three projects you know.
 - **Adds up.** What no process accounts for, such as the kernel, the file cache and memory that WSL holds without using it, has rows of its own instead of going missing.
-- **Can step in.** It warns you before WSL runs out of memory. If you turn it on, it also stops test browsers inside WSL before Linux picks a victim itself.
+- **Shows the present too**, second by second: the whole PC, one app, one process, or each thread of the processor. Four small bars in the notification area show CPU, memory, disk and network all the time.
+- **Can step in.** If you turn it on, it stops test browsers inside WSL when memory is almost gone, before Linux picks a victim itself.
 - **Stays out of the way.** With the window closed, everything together takes about 1% of one core and 70 MB of memory. [How it was measured](docs/performance.md).
 
 | Everything, live | Each thread |
 |---|---|
 | ![Live view](docs/images/overview.png) | ![Threads](docs/images/threads.png) |
 
-## Try it
+## Install
 
-1. Download the zip from [Releases](../../releases) and unpack it anywhere. Keep the two programs in the same folder.
-2. To look around first, run `TaskRecorder.exe --demo`. It shows a made-up PC with a day of history, and does not record yours.
-3. Run `TaskRecorder.exe` to start recording. Four small bars in the notification area show CPU, memory, disk and network from then on. Click them to open the window.
-4. Turn on **Alerts and settings > Start recording when I sign in to Windows**, so that the history is there when you need it.
+You need Windows 11, or Windows 10 from version 1903 on, and a 64-bit Intel or AMD processor. WSL 2 and Docker are optional. **There is no version for Linux itself:** what Task Recorder knows about Linux is for WSL.
 
-Windows may warn that it does not know the publisher, because the programs are not signed with a paid certificate. You can check that GitHub built them from this source with `gh attestation verify (Get-Item TaskRecorder-*.zip) --repo atreas/task-recorder`, or [build them yourself](CONTRIBUTING.md#build).
+**With the setup program.** Download [TaskRecorder-Setup.exe](https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Setup.exe) and run it. It asks one thing: whether to start recording when you sign in to Windows.
 
-**You need** 64-bit Windows 11, or Windows 10 from version 1903 on. There is nothing else to install: the .NET Framework 4.8 it uses is part of those. WSL 2 and Docker are optional. [The guide](docs/guide.md) explains the rest, and how to remove it.
+**With one command.** [This script](install.ps1) downloads the setup program, checks it, and runs it without a window. It works in any terminal, also inside WSL:
+
+```
+powershell.exe -c "irm https://github.com/atreas/task-recorder/releases/latest/download/install.ps1 | iex"
+```
+
+**With your AI assistant.** Tell Claude Code, Codex or another one that can run commands on your PC:
+
+```
+Install https://github.com/atreas/task-recorder
+```
+
+[AGENTS.md](AGENTS.md) tells it what to do.
+
+None of them needs administrator rights. Recording starts right away, and from then on whenever you sign in, unless you turn that off in the setup program or later under **Alerts and settings**. Click the four small bars in the notification area to open the window. Windows may hide them behind the **^** arrow; drag them onto the taskbar to keep them in sight.
+
+To **update**, do the same again: your history and settings stay. To **remove** it, use **Settings > Apps** in Windows.
+
+**Just looking?** Unpack the [portable zip](https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Portable.zip) and run `TaskRecorder.exe --demo`. That shows a made-up PC with a day of history, and does not record yours. The same zip runs without installing anything.
+
+### If Windows objects
+
+The programs are not signed, because the certificate for that costs money every year. Windows judges programs it does not know by their signature, so:
+
+- **"Windows protected your PC"** can appear after a download with a browser. **More info**, then **Run anyway** starts the setup program.
+- **Smart App Control**, a part of Windows 11, blocks all unsigned programs it does not know, and has [no exception for a single one](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003). While it is on, Task Recorder cannot run.
+
+You do not have to take our word for what is inside. GitHub builds every release from this source and signs a statement about that, which you can check with the [GitHub CLI](https://cli.github.com): `gh attestation verify TaskRecorder-Setup.exe --repo atreas/task-recorder`. Or [build it yourself](CONTRIBUTING.md#build).
 
 ## Is it safe to run?
 

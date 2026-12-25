@@ -33,11 +33,17 @@ Tab gets you everywhere else. A screen reader is told the numbers too, also thos
 
 ## Looking back
 
-Choose a range from one minute to seven days, then click or drag on the graph. The list and the details show that moment until you press **Now**.
+Choose a range from one minute to seven days, then click on the graph or drag along it. The list, the details and the numbers all show that moment, until you press **Now**.
+
+![Dragging along the graph](images/look-back.gif)
 
 A long range has fewer points than seconds: one for every four minutes in 24 hours, and one for every half hour in seven days. **Highest** still finds the busiest moment of the whole PC, for CPU, disk and network. For an app it is the highest of these points, so a short spike looks smaller than it was. Choose a shorter range to see its real height.
 
-**Jump to** lists the latest events, and **All events** the rest:
+### Events
+
+Task Recorder notices by itself when something is out of the ordinary, and who did most of it. **Jump to** lists the latest of these events, and **All events** the rest. A click shows the moment when it was in full swing, with the culprit selected.
+
+![Clicking on events](images/alerts.gif)
 
 | Event | When |
 |---|---|
@@ -54,11 +60,13 @@ The history is limited to seven days and 500 MB. Every sample is kept while ther
 
 ## Alerts and settings
 
-- **Warn me when WSL has less memory left than**: a Windows notification, and another one each time only half as much is left. How much it is at first depends on the memory of your PC.
-- **Warn me when one owner grows, within 10 minutes, by**: at most every thirty minutes for the same owner.
+Trouble with memory also comes as a Windows notification, because there may still be time to do something. A click on it opens the window.
+
+- **Warn me when WSL has less memory left than**: once, and again each time only half as much is left. The notification says who uses the most. How much it is at first depends on the memory of your PC. You also hear about it when WSL did run out, and what Linux stopped.
+- **Warn me when one owner grows, within 10 minutes, by**: 3 GB at first. At most every thirty minutes for the same owner.
 - **Stop Chrome inside WSL when WSL has less left than**: off at first. When Linux runs out of memory it stops whatever it thinks best, which can be your editor's server. This stops Chrome and Chromium before that, on the assumption that a browser under test is easier to lose. It checks twice a second, and stops **all** of them inside WSL.
 - **Network speed that counts as 100%**: use the speed of your internet connection rather than that of the cable.
-- **Start recording when I sign in to Windows.**
+- **Start recording when I sign in to Windows**: the same switch as in the setup program. Windows has one too, under **Startup apps**. If you turn it off there, it is off here as well.
 - **Show network per Windows app**: Windows reveals this to administrators only. It asks for permission, and lasts until the recorder restarts.
 
 ## Stopping something
@@ -68,7 +76,7 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 ## Why the numbers differ from other tools
 
 - **CPU** counts a processor that runs above its rated speed as more work, like Task Manager does.
-- **Disk** of a Windows app is all that it reads and writes, also from the cache and to other programs. Windows tells only administrators how much of it reaches the disk. The total is what the disks really did.
+- **Disk** of a Windows app is all that it reads and writes, also from the cache and to other programs. Windows tells only administrators how much of it reaches the disk. The total is what the disks really did, and if all apps together claim more than that, each of them is scaled down.
 - **WSL cache and unused memory** is what the virtual machine holds but its programs do not use. Task Manager counts it under `vmmem`.
 - **Windows kernel and shared memory** and **Linux kernel and short commands** are what is left when everything that has a name is subtracted.
 
@@ -81,14 +89,22 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 
 ## Updating
 
+Run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. It closes the old version and starts the new one. Your history, your settings, and your choice about starting at sign-in stay as they are. Task Recorder never looks for updates by itself.
+
+With the portable zip:
+
 1. Right-click the four bars in the notification area and choose **Quit and stop recording**.
 2. Replace both programs with the new ones, in the same folder.
-3. Start `TaskRecorder.exe`. Your history and settings are still there.
+3. Start `TaskRecorder.exe`.
 
 ## Removing it
+
+Use **Settings > Apps** in Windows. It asks whether to delete the history and your settings as well.
+
+With the portable zip:
 
 1. Turn off **Start recording when I sign in to Windows**.
 2. Right-click the four bars in the notification area and choose **Quit and stop recording**.
 3. Delete the two programs, and the folder `%LOCALAPPDATA%\TaskRecorder` with the history.
 
-Nothing stays behind, neither in Windows nor in WSL.
+Nothing else stays behind, neither in Windows nor in WSL.
