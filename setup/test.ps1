@@ -127,8 +127,12 @@ try {
     if (-not $Published) {
         Write-Host 'Update by itself'
         $history = Get-Beginning
-        Get-Recorder | Stop-Process -Force -PassThru | Wait-Process
-        Copy-Item "$repository\dist\test\TaskRecorderBackground.exe" $programs
+        # An administrator gets the window as well, and updates wait until it is closed.
+        Get-Process TaskRecorder* | Stop-Process -Force
+        for ($i = 1; $true; $i++) { # Windows needs a moment to let go of the file
+            try { Copy-Item "$repository\dist\test\TaskRecorderBackground.exe" $programs; break }
+            catch { if ($i -eq 50) { throw } else { Start-Sleep -Milliseconds 200 } }
+        }
         Start-Process "$programs\TaskRecorderBackground.exe" '--background'
         Start-Sleep 5
         Assert-That 'an older version runs' ((Invoke-Recorder status).version -eq '0.0.1')
@@ -142,7 +146,6 @@ try {
         Assert-That 'the history is kept' (Test-Beginning $history)
         Assert-That 'it still starts at sign-in' (Invoke-Recorder status).autostart
         Get-Content "$data\recorder.log" -Tail 5 | Out-Host
-        Get-Process TaskRecorder -ErrorAction Ignore | Stop-Process # an administrator gets the window as well
     }
 
     Write-Host 'Update, after both choices were turned off in the program, with the window open'
