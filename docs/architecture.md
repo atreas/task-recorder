@@ -63,6 +63,8 @@ flowchart TB
 
 **A setup program for one person.** It installs into the profile and needs no administrator, just like the recorder. It is a script for Inno Setup ([setup/TaskRecorder.iss](../setup/TaskRecorder.iss)), which makes one file of 6 MB that can update, remove, and run without a window. [install.ps1](../install.ps1) only downloads, checks and starts it, so there is a single way in which files get on a PC.
 
+**Updates use the same way.** [update](../internal/update/update.go) finds the latest release, checks the setup program and runs it, and the setup program ends the recorder and starts the new one. Whether to do that is one value in the registry, because the setup program asks about it too. If something goes wrong after the recorder has ended, the setup program starts the old one again, so that a failed update costs seconds of history and not days.
+
 **One way through the window.** Whatever the user does changes a `Selection` or a `Look`, and ends in one method. That asks the feed for what is missing and gives every part of the window the same new `Scene` to show. The feed is a single loop that compares what is wanted with what is there and gets the most important missing thing, so a request that fails, or a question that changes in the middle of one, needs no special case.
 
 **The demo is the real program.** `--demo` replaces only what measures ([internal/demo](../internal/demo)): the made-up PC goes through the same recorder, history, events and API. It is also the end-to-end test.
@@ -75,6 +77,7 @@ flowchart TB
 | when an event or a warning appears | `internal/recorder/watch.go`, `events.go` |
 | what is measured | `internal/winsample`, `cmd/wsl-agent` |
 | what is hidden in command lines | `internal/redact`, with a table of examples in its tests |
+| how it updates itself | `internal/update` |
 | what the setup program does | `setup/TaskRecorder.iss`, with `setup/test.ps1` |
 | when the window asks for what | `window/TaskRecorder/Connection/Feed.cs` |
 | averages, and the order of the list | `window/TaskRecorder/Model` |

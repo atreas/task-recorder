@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  workflow_call: # by release.yml, for each push to main
   pull_request:
   schedule:
     - cron: "17 5 * * 1" # new vulnerabilities turn up without a change here
@@ -94,7 +93,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: window/global.json
-      - run: ./build.ps1 -Package
+      - run: ./build.ps1 -Package -Version 0.0.2 # updates need one
       - name: Install, update and remove it with the commands from the documentation
         run: ./setup/test.ps1
       - name: The same without administrator rights

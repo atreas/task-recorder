@@ -3,12 +3,17 @@ name: Published
 # Installs a new release from where everybody gets it, with the commands from
 # the documentation.
 on:
-  release:
-    types: [released]
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag of the latest release
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
         description: Tag of the latest release
+        type: string
         required: true
 
 permissions:
@@ -25,4 +30,4 @@ jobs:
           persist-credentials: false
       - run: ./setup/test-as-user.ps1 -Published $env:TAG
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ inputs.tag }}

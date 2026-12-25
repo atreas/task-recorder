@@ -9,7 +9,7 @@ You need Windows, [Go](https://go.dev/dl/) and the [.NET SDK](https://dotnet.mic
 ```powershell
 .\build.ps1          # builds dist\TaskRecorder.exe and dist\TaskRecorderBackground.exe
 .\build.ps1 -Test    # and runs the tests
-.\build.ps1 -Package # and makes the setup program and the zip in dist\release
+.\build.ps1 -Package -Version 1.2.3 # and makes the setup program and the zip in dist\release
 dist\TaskRecorder.exe --demo
 ```
 
@@ -41,7 +41,11 @@ The setup program is a script for [Inno Setup](https://jrsoftware.org/isinfo.php
 
 ## Release
 
-Add the version to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v1.2.3`. [GitHub](.github/workflows/release.yml) builds and tests it and drafts a release with that part of the changelog. When the draft is published, [another run](.github/workflows/published.yml) installs it with the command from the README.
+**Every push to `main` that changes the program is a release.** [GitHub](.github/workflows/release.yml) runs all checks, builds it, installs and updates it on a clean PC, and publishes it. Installed copies update themselves within hours. Then [the last step](.github/workflows/published.yml) installs it with the command from the README.
+
+If the top of [CHANGELOG.md](CHANGELOG.md) has a version that is not released yet, that is the one. Otherwise it is the next patch, such as 1.2.4 after 1.2.3, and the titles of the commits say what is new. A push that only changes documentation or tests releases nothing.
+
+So work on a branch, and merge when it is ready for everybody.
 
 ## Style
 
