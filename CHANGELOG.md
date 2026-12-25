@@ -10,9 +10,10 @@ The first release to download.
 - Installing with one command, which AI assistants can use too
 - An app and its processes always show the same numbers. For the disk, the processes could show much more than their app
 - A click on an event shows the moment when it was in full swing, not the second it began
+- **Clear** empties the list of events
 - The tooltip in the notification area shows memory in GB
 - Task Recorder knows when starting at sign-in was turned off in Windows itself
-- The demo has a day worth looking at
+- The demo has a day worth looking at, and shows all of it from the start
 
 ## 1.0.0, 2026-12-25
 

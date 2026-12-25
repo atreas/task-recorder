@@ -2,11 +2,13 @@
 
 **A task manager for Windows that remembers, and that can see inside WSL.**
 
+<a href="https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Setup.exe"><img src="docs/images/download.svg" alt="Download for Windows" height="68"></a>
+
+For Windows 10 and 11. No administrator rights needed. [Other ways to install it](#install): with one command, or by asking your AI assistant.
+
 [![CI](https://github.com/atreas/task-recorder/actions/workflows/ci.yml/badge.svg)](https://github.com/atreas/task-recorder/actions/workflows/ci.yml)
 
 Something made your PC crawl a minute ago, and by the time Task Manager is open it is over. Or it is still going on, and all Task Manager says is `vmmem`. Task Recorder keeps seven days of history for every process, in Windows and inside WSL, so you can go back to that moment and see what it was.
-
-**[Install it](#install)** with a setup program, with one command, or by asking your AI assistant.
 
 ## Drag back to the moment it was slow
 
