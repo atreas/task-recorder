@@ -10,7 +10,7 @@ using TaskRecorder.Views;
 
 namespace TaskRecorder.Dialogs;
 
-/// <summary>What the recorder warns about, and how it starts.</summary>
+/// <summary>What the recorder warns about, how it starts, and whether it updates itself.</summary>
 public partial class SettingsDialog : Window
 {
     private readonly Status before;
@@ -30,6 +30,9 @@ public partial class SettingsDialog : Window
         GuardGB.Text = Text(settings.GuardGB);
         NetworkMbps.Text = Text(settings.NetworkMbps);
         Autostart.IsChecked = status.Autostart;
+        Updates.IsChecked = status.Updates;
+        Updates.SetVisible(status.Updates != null);
+        Version.Text = $"Version {status.Version}";
         Tracing.SetVisible(!status.Traced);
         TraceButton.Click += async (_, _) => await TraceAsync();
         SaveButton.Click += async (_, _) => await SaveAsync();
@@ -99,11 +102,12 @@ public partial class SettingsDialog : Window
         {
             Settings = settings == before.Settings ? null : settings,
             Autostart = On(Autostart) == before.Autostart ? null : On(Autostart),
+            Updates = before.Updates == null || On(Updates) == before.Updates ? null : On(Updates),
         };
         SaveButton.IsEnabled = false;
         try
         {
-            if (change is not { Settings: null, Autostart: null })
+            if (change is not { Settings: null, Autostart: null, Updates: null })
             {
                 await recorder.ChangeSettingsAsync(change);
             }

@@ -80,7 +80,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	const writing = 10 * time.Second // as if it took that long to write the past
 	dir, now := t.TempDir(), time.Now().Add(-writing)
 	w := NewWorld(now)
-	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &Startup{}, Containers: Containers})
+	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &Switch{}, Containers: Containers})
 	if err != nil {
 		t.Fatal(err)
 	}

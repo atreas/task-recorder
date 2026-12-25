@@ -73,7 +73,7 @@ try {
     Set-BuildVariable GOOS windows
     # Its icon and name for lists such as "Startup apps"
     Invoke-Tool go run, github.com/tc-hib/go-winres@v0.3.3, simply, --out, cmd/recorder/resources, --arch, amd64, --manifest, none, --icon, window/TaskRecorder/app.ico, --file-description, 'Task Recorder', --product-name, 'Task Recorder', --file-version, $Version, --product-version, $Version
-    Invoke-Tool go build, -trimpath, -ldflags, '-s -w -H windowsgui', -o, dist/TaskRecorderBackground.exe, ./cmd/recorder
+    Invoke-Tool go build, -trimpath, -ldflags, "-s -w -H windowsgui -X main.version=$Version", -o, dist/TaskRecorderBackground.exe, ./cmd/recorder
 
     Write-Host 'Window'
     Push-Location window
@@ -86,6 +86,9 @@ try {
     if ($Test) { Invoke-Tool go test, ./... }
 
     if ($Package) {
+        Write-Host 'An older version for setup\test.ps1, which gets its updates from there'
+        Invoke-Tool go build, -trimpath, -ldflags, '-s -w -H windowsgui -X main.version=0.0.1 -X main.releases=http://localhost:48620/releases', -o, dist/test/TaskRecorderBackground.exe, ./cmd/recorder
+
         Write-Host 'Release'
         Remove-Item dist/release -Recurse -ErrorAction Ignore
         Invoke-Tool (Get-SetupCompiler) '/Qp', "/DVersion=$Version", setup/TaskRecorder.iss

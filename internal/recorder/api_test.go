@@ -127,6 +127,17 @@ func TestChangingSettings(t *testing.T) {
 	change(DefaultSettings(64), true, http.StatusInternalServerError, "settings.json") // cannot be written
 }
 
+func TestChangingUpdates(t *testing.T) {
+	r, _ := newTest(t)
+	if w := post(r, "/api/settings", map[string]any{"updates": true}); w.Code != http.StatusBadRequest {
+		t.Errorf("%d %s for a copy that cannot be updated", w.Code, w.Body)
+	}
+	r.cfg.Updates = &fakeSwitch{on: true}
+	if w := post(r, "/api/settings", map[string]any{"updates": false}); w.Code != http.StatusOK || r.cfg.Updates.On() || r.cfg.Startup.On() {
+		t.Errorf("%d %s, updates %v, starts %v", w.Code, w.Body, r.cfg.Updates.On(), r.cfg.Startup.On())
+	}
+}
+
 func TestNetworkTrace(t *testing.T) {
 	for name, c := range map[string]struct {
 		granted bool

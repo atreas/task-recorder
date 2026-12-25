@@ -4,7 +4,8 @@
 ; install.ps1 runs it without a window:
 ;
 ;   /VERYSILENT /SUPPRESSMSGBOXES   no window, no question
-;   /MERGETASKS="startup"           start at sign-in; "!startup" for not
+;   /MERGETASKS="startup,updates"   start at sign-in, install updates by
+;                                   itself; "!startup" or "!updates" for not
 ;   /DIR="x:\folder"                another folder
 
 #ifndef Version
@@ -21,6 +22,10 @@
 #define StartupKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #define SwitchKey "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 #define StartupName "TaskRecorder"
+
+; Whether it installs updates by itself. cmd/recorder/main.go has the same.
+#define SettingsKey "Software\TaskRecorder"
+#define UpdatesName "Updates"
 
 [Setup]
 AppId=io.github.atreas.task-recorder
@@ -49,7 +54,7 @@ RedirectionGuard=no
 ; The recorder has no window that Windows could close, so [Code] does it.
 CloseApplications=no
 
-; One page with one choice. An update shows what is set now, not what was
+; One page with two choices. An update shows what is set now, not what was
 ; chosen back then.
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -75,6 +80,8 @@ FinishedLabel=Four small bars in the notification area show CPU, memory, disk an
 [Tasks]
 Name: startup; Description: "Start recording when I sign in to Windows"; Check: ShouldStartAtSignIn
 Name: startup; Description: "Start recording when I sign in to Windows"; Check: not ShouldStartAtSignIn; Flags: unchecked
+Name: updates; Description: "Install updates automatically"; Check: ShouldUpdate
+Name: updates; Description: "Install updates automatically"; Check: not ShouldUpdate; Flags: unchecked
 
 [Files]
 Source: "dist\{#Window}"; DestDir: "{app}"; Flags: ignoreversion
@@ -90,6 +97,10 @@ Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Window}"
 Root: HKCU; Subkey: "{#StartupKey}"; ValueName: "{#StartupName}"; ValueType: string; ValueData: """{app}\{#Recorder}"" --background"; Flags: uninsdeletevalue; Tasks: startup
 Root: HKCU; Subkey: "{#StartupKey}"; ValueName: "{#StartupName}"; ValueType: none; Flags: deletevalue uninsdeletevalue; Tasks: not startup
 Root: HKCU; Subkey: "{#SwitchKey}"; ValueName: "{#StartupName}"; ValueType: none; Flags: deletevalue uninsdeletevalue dontcreatekey
+
+Root: HKCU; Subkey: "{#SettingsKey}"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "{#SettingsKey}"; ValueName: "{#UpdatesName}"; ValueType: dword; ValueData: 1; Flags: uninsdeletevalue; Tasks: updates
+Root: HKCU; Subkey: "{#SettingsKey}"; ValueName: "{#UpdatesName}"; ValueType: dword; ValueData: 0; Flags: uninsdeletevalue; Tasks: not updates
 
 [Run]
 ; If someone runs the setup as administrator, the recorder still should not be
@@ -113,6 +124,14 @@ begin
   if not Result and RegValueExists(HKCU, '{#StartupKey}', '{#StartupName}') then
     Result := not (RegQueryBinaryValue(HKCU, '{#SwitchKey}', '{#StartupName}', Switch) and
       (Length(Switch) > 0) and (Ord(Switch[1]) mod 2 = 1));
+end;
+
+{ True until someone turns it off. }
+function ShouldUpdate: Boolean;
+var
+  Value: Cardinal;
+begin
+  Result := not RegQueryDWordValue(HKCU, '{#SettingsKey}', '{#UpdatesName}', Value) or (Value <> 0);
 end;
 
 { Windows lets nobody write to a program that runs. }
@@ -157,10 +176,30 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
+var
+  Interrupted: Boolean; { the recording, by this setup }
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  Interrupted := FindWindowByClassName('TaskRecorderTray') <> 0;
   if not EndTaskRecorder then
     Result := StillRunning;
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssPostInstall then
+    Interrupted := False; { [Run] starts it }
+end;
+
+{ An update that nobody sees must not end the recording if it fails. If the
+  recorder still runs, a second one ends by itself. }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if Interrupted then
+    Exec(ExpandConstant('{app}\{#Recorder}'), '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 { If the recorder does not end, nothing may be removed, or it would go on

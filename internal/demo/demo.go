@@ -12,14 +12,14 @@ import (
 	"github.com/atreas/task-recorder/internal/recorder"
 )
 
-// Startup stands in for the real entry in the registry.
-type Startup struct{ on bool }
+// Switch stands in for a real one in the registry.
+type Switch struct{ Value bool }
 
 // On says whether the switch was turned on.
-func (s *Startup) On() bool { return s.on }
+func (s *Switch) On() bool { return s.Value }
 
 // Set turns the switch.
-func (s *Startup) Set(on bool) error { s.on = on; return nil }
+func (s *Switch) Set(on bool) error { s.Value = on; return nil }
 
 const (
 	past       = 24 * time.Hour

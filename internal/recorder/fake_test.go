@@ -61,10 +61,10 @@ func (f *fakePC) start(pid uint32, name string, mb uint64) *process.Proc {
 	return p
 }
 
-type fakeStartup struct{ on bool }
+type fakeSwitch struct{ on bool }
 
-func (s *fakeStartup) On() bool          { return s.on }
-func (s *fakeStartup) Set(on bool) error { s.on = on; return nil }
+func (s *fakeSwitch) On() bool          { return s.on }
+func (s *fakeSwitch) Set(on bool) error { s.on = on; return nil }
 
 // fakeAgent takes commands until it is full.
 type fakeAgent struct {
@@ -99,7 +99,7 @@ func newTest(t *testing.T) (*Recorder, *fakePC) {
 
 func open(t *testing.T, dir string, pc *fakePC) *Recorder {
 	t.Helper()
-	r, err := New(Config{Dir: dir, Windows: pc, Startup: &fakeStartup{}})
+	r, err := New(Config{Dir: dir, Windows: pc, Startup: &fakeSwitch{}})
 	if err != nil {
 		t.Fatal(err)
 	}

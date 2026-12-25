@@ -28,7 +28,7 @@ $start = @{
 }
 $test = Start-Process @start -PassThru
 $null = $test.Handle # without it, there is no exit code
-$ended = $test.WaitForExit(300000)
+$ended = $test.WaitForExit(600000)
 Get-Content "$output.txt", "$output-errors.txt"
 if (-not $ended) { throw 'The test did not end.' }
 if ($test.ExitCode -ne 0) { throw "The test failed with exit code $($test.ExitCode)" }

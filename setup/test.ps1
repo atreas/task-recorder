@@ -31,6 +31,9 @@ if ((Test-Path $registration) -or (Test-Path $programs) -or (Test-Path $data) -o
     throw 'Task Recorder is on this PC. This test would remove it.'
 }
 
+$version = if (-not $Published) { (Get-Item "$repository\dist\TaskRecorder.exe").VersionInfo.FileVersion -replace '\.0$' }
+if ($version -eq '0.0.0') { throw 'Please build it with a version, such as "build.ps1 -Package -Version 1.2.3".' }
+
 $failures = 0
 function Assert-That([string]$What, [bool]$IsTrue) {
     Write-Host "  $(if ($IsTrue) { 'ok    ' } else { 'WRONG ' }) $What"
@@ -48,7 +51,7 @@ function Invoke-Documented([string]$File, [string]$Like, [string]$From = $addres
 }
 
 $install = 'README.md', 'powershell.exe -c "irm *'
-$installOff = 'AGENTS.md', 'powershell.exe -c "*-Startup Off"'
+$installOff = 'AGENTS.md', 'powershell.exe -c "*-Startup Off -Updates Off"'
 $remove = 'AGENTS.md', 'powershell.exe -c "*QuietUninstallString*'
 
 function Get-Recorder { @(Get-Process TaskRecorderBackground -ErrorAction Ignore) }
@@ -91,6 +94,7 @@ $server = if (-not $Published) {
                 $context.Response.ContentType = 'application/octet-stream'
                 $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
             }
+            elseif ($name -eq 'latest') { $context.Response.Redirect("$using:address/releases/tag/v$using:version") }
             else { $context.Response.StatusCode = 404 }
             $context.Response.Close()
         }
@@ -118,9 +122,31 @@ try {
     if ($Published) { Assert-That "which is $Published" ("v$((Get-ItemProperty $registration).DisplayVersion)" -eq $Published) }
     Assert-That 'it starts at sign-in' ((Get-StartupEntry) -eq "`"$programs\TaskRecorderBackground.exe`" --background")
     Assert-That 'and knows it' (Invoke-Recorder status).autostart
+    Assert-That 'it installs updates by itself' (Invoke-Recorder status).updates
 
-    Write-Host 'Update, after start at sign-in was turned off in the program, with the window open'
-    Invoke-Recorder settings @{ autostart = $false } | Out-Null
+    if (-not $Published) {
+        Write-Host 'Update by itself'
+        $history = Get-Beginning
+        Get-Recorder | Stop-Process -Force -PassThru | Wait-Process
+        Copy-Item "$repository\dist\test\TaskRecorderBackground.exe" $programs
+        Start-Process "$programs\TaskRecorderBackground.exe" '--background'
+        Start-Sleep 5
+        Assert-That 'an older version runs' ((Invoke-Recorder status).version -eq '0.0.1')
+        $current = $null
+        for ($i = 0; $current -ne $version -and $i -lt 120; $i++) {
+            Start-Sleep 1
+            $current = try { (Invoke-Recorder status).version } catch { 'none' } # while it is being replaced
+        }
+        Assert-That 'after a while it is the latest' ($current -eq $version)
+        Assert-That 'one recorder runs' (@(Get-Recorder).Count -eq 1)
+        Assert-That 'the history is kept' (Test-Beginning $history)
+        Assert-That 'it still starts at sign-in' (Invoke-Recorder status).autostart
+        Get-Content "$data\recorder.log" -Tail 5 | Out-Host
+        Get-Process TaskRecorder -ErrorAction Ignore | Stop-Process # an administrator gets the window as well
+    }
+
+    Write-Host 'Update, after both choices were turned off in the program, with the window open'
+    Invoke-Recorder settings @{ autostart = $false; updates = $false } | Out-Null
     Start-Process "$programs\TaskRecorder.exe"
     $window = @(Get-Process TaskRecorder)
     $before = (Get-Recorder).Id
@@ -130,6 +156,7 @@ try {
     Assert-That 'one new recorder runs' (@(Get-Recorder).Count -eq 1 -and (Get-Recorder).Id -ne $before)
     Assert-That 'the history is kept' (Test-Beginning $history)
     Assert-That 'it still does not start at sign-in' (-not (Get-StartupEntry))
+    Assert-That 'nor installs updates by itself' ((Invoke-Recorder status).updates -eq $false)
 
     Write-Host 'Update, after it was turned on in the program and off in Task Manager'
     Invoke-Recorder settings @{ autostart = $true } | Out-Null
@@ -145,6 +172,8 @@ try {
     try {
         $result = Invoke-Documented @install
         Assert-That 'the update fails and says why' (-not $result.Succeeded -and $result.Output -like '*did not end*')
+        Start-Sleep 5
+        Assert-That 'the recording goes on' (@(Get-Recorder).Count -eq 1)
         Assert-That 'so does the removal' (-not (Invoke-Documented @remove).Succeeded)
         Assert-That 'and everything is still there' ((Test-Path $registration) -and (Test-Path $shortcut) -and (Test-Path "$programs\TaskRecorder.exe"))
     }
@@ -155,12 +184,14 @@ try {
     Wait-Removal
     Assert-That 'the programs are gone' (-not (Test-Path $programs))
     Assert-That 'nothing runs' (-not (Get-Process TaskRecorder*))
+    Assert-That 'nor is there a choice in the registry' (-not (Test-Path HKCU:\Software\TaskRecorder))
     Assert-That 'neither the Start menu nor Windows lists it' (-not (Test-Path $shortcut) -and -not (Test-Path $registration))
     Assert-That 'the history is kept' (Test-Beginning $history)
 
-    Write-Host 'Installation without start at sign-in'
+    Write-Host 'Installation without both choices'
     Assert-That 'succeeds' (Invoke-Documented @installOff).Succeeded
     Assert-That 'it does not start at sign-in' (-not (Get-StartupEntry))
+    Assert-That 'nor installs updates by itself' ((Invoke-Recorder status).updates -eq $false)
     Invoke-Recorder settings @{ autostart = $true } | Out-Null
     Invoke-Documented @remove | Out-Null
     Wait-Removal

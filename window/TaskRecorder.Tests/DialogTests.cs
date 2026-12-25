@@ -112,6 +112,37 @@ public class DialogTests(Ui ui)
         );
 
     [Fact]
+    public Task Updates_can_be_turned_off()
+    {
+        (recorder.Status.Updates, recorder.Status.Version) = (true, "1.2.3");
+        return WithDialogAsync(
+            () => new SettingsDialog(recorder.Status, recorder),
+            async dialog =>
+            {
+                Assert.True(dialog.Updates.IsVisible);
+                Assert.Equal("Version 1.2.3", dialog.Version.Text);
+                dialog.Updates.IsChecked = false;
+                await Ui.PressAsync(dialog.SaveButton);
+
+                Assert.Equal((null, false), (recorder.Changes.Single().Autostart, recorder.Changes.Single().Updates));
+            }
+        );
+    }
+
+    [Fact]
+    public Task A_copy_that_was_not_installed_has_no_choice_about_updates() =>
+        WithDialogAsync(
+            () => new SettingsDialog(recorder.Status, recorder),
+            async dialog =>
+            {
+                Assert.False(dialog.Updates.IsVisible);
+                await Ui.PressAsync(dialog.SaveButton);
+
+                Assert.Empty(recorder.Changes);
+            }
+        );
+
+    [Fact]
     public Task Without_changes_there_is_nothing_to_save()
     {
         recorder.Status.Settings.WarnFreeGB = 1 / 3.0; // is shown as 0.333

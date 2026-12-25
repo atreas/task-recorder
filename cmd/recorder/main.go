@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"hash/fnv"
@@ -21,6 +22,7 @@ import (
 	"github.com/atreas/task-recorder/internal/docker"
 	"github.com/atreas/task-recorder/internal/recorder"
 	"github.com/atreas/task-recorder/internal/tray"
+	"github.com/atreas/task-recorder/internal/update"
 	"github.com/atreas/task-recorder/internal/winapi"
 	"github.com/atreas/task-recorder/internal/winsample"
 )
@@ -29,6 +31,13 @@ const (
 	appName    = "Task Recorder"
 	folderName = "TaskRecorder"
 	windowFile = "TaskRecorder.exe"
+	setupID    = "io.github.atreas.task-recorder" // see setup/TaskRecorder.iss
+)
+
+// build.ps1 sets the version, and for the test of updates also where they are.
+var (
+	version  = "0.0.0"
+	releases = "https://github.com/atreas/task-recorder/releases"
 )
 
 type options struct {
@@ -91,11 +100,16 @@ func run(background bool) error {
 		},
 		End: func() { r.Close() },
 	})
-	r, err = recorder.New(recorder.Config{
+	config := recorder.Config{
 		Dir: dir, Windows: winsample.New(), Startup: startup, Containers: docker.Names,
-		Show: icon.Show, Warn: icon.Warn,
+		Show: icon.Show, Warn: icon.Warn, Version: version,
 		TraceNetwork: func() bool { return startTrace(dir) },
-	})
+	}
+	updater := newUpdater(dir)
+	if updater != nil {
+		config.Updates = updates
+	}
+	r, err = recorder.New(config)
 	if err != nil {
 		return err
 	}
@@ -108,6 +122,11 @@ func run(background bool) error {
 	go r.Run(stop)
 	go r.WatchWSL(stop)
 	go r.WatchSessions(stop)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if updater != nil {
+		go updater.Run(ctx)
+	}
 	if !background {
 		openWindow()
 	}
@@ -159,7 +178,7 @@ func runDemo(dir string, until int) error {
 		return err
 	}
 	w := demo.NewWorld(time.Now())
-	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &demo.Startup{}, Containers: demo.Containers})
+	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &demo.Switch{}, Containers: demo.Containers, Version: version, Updates: &demo.Switch{Value: true}})
 	if err != nil {
 		return err
 	}
@@ -175,6 +194,29 @@ func runDemo(dir string, until int) error {
 	_, err = window.Wait()
 	close(stop)
 	return err
+}
+
+// updates says whether new releases are installed.
+var updates = winapi.Switch{Key: `Software\TaskRecorder`, Name: "Updates", Default: true}
+
+// newUpdater returns nil for a copy that the setup program has not installed.
+func newUpdater(dir string) *update.Updater {
+	self, err := os.Executable()
+	if err != nil || version == "0.0.0" || !winapi.Installed(setupID) {
+		return nil
+	}
+	return &update.Updater{
+		Version: version, Releases: releases, Dir: dir, On: updates.On,
+		// The setup program would close it.
+		InUse: func() bool { return winapi.IsRunning(filepath.Join(filepath.Dir(self), windowFile)) },
+		Install: func(setup, log string) error {
+			c := exec.Command(setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG="+log)
+			if err := c.Start(); err != nil {
+				return err
+			}
+			return c.Process.Release()
+		},
+	}
 }
 
 // openWindow starts the window, which brings itself to the front if it is
