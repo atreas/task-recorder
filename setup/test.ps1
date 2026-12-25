@@ -4,8 +4,9 @@ Installs, updates and removes Task Recorder for real, with the commands from
 the documentation.
 
 .DESCRIPTION
-Run "build.ps1 -Package" first. This is meant for the clean PCs of GitHub. It
-refuses to run where Task Recorder is installed, because it would remove it.
+Run "build.ps1 -Package -Version 1.2.3" first. This is meant for a clean PC or a
+virtual machine. It refuses to run where Task Recorder is installed, because it
+would remove it.
 
 .PARAMETER Published
 The tag of the latest release, such as v1.2.3, to install that from GitHub

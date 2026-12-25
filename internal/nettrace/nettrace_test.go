@@ -62,7 +62,7 @@ func TestLayouts(t *testing.T) {
 	}
 }
 
-// A trace runs for an administrator, as in CI, and is refused to anyone else.
+// A trace runs for an administrator, and is refused to anyone else.
 // It has another name than the real one, which may be running.
 func TestStart(t *testing.T) {
 	disk, err := os.Open(`\\.\PhysicalDrive0`) // only administrators may read it

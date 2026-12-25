@@ -6,8 +6,6 @@
 
 For Windows 10 and 11. No administrator rights needed. [Other ways to install it](#install): with one command, or by asking your AI assistant.
 
-[![CI](https://github.com/atreas/task-recorder/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/atreas/task-recorder/actions/workflows/release.yml)
-
 Something made your PC crawl a minute ago, and by the time Task Manager is open it is over. Or it is still going on, and all Task Manager says is `vmmem`. Task Recorder keeps seven days of history for every process, in Windows and inside WSL, so you can go back to that moment and see what it was.
 
 ## Drag back to the moment it was slow

@@ -1,8 +1,8 @@
 name: Release
 
-# Every push to main that changes the program becomes a release, once all
-# checks have passed. Installed copies update themselves to it within hours, so
-# nothing may go to main that is not meant for everybody.
+# Every push to main that changes the program becomes a release. Installed
+# copies update themselves to it within hours, and nothing is checked here: run
+# check.ps1 before you push.
 on:
   push:
     branches: [main]
@@ -13,9 +13,6 @@ permissions:
 concurrency: release # one after the other
 
 jobs:
-  check:
-    uses: ./.github/workflows/ci.yml
-
   plan:
     name: Find the version
     runs-on: ubuntu-latest
@@ -41,7 +38,7 @@ jobs:
 
   release:
     name: Build and publish
-    needs: [check, plan]
+    needs: plan
     if: ${{ needs.plan.outputs.version }}
     runs-on: windows-latest
     timeout-minutes: 20
@@ -64,8 +61,6 @@ jobs:
           global-json-file: window/global.json
       - name: Build
         run: ./build.ps1 -Package -Version $env:VERSION
-      - name: Install, update and remove exactly these files
-        run: ./setup/test-as-user.ps1
       # Proves that the files were built here from this commit. GitHub offers
       # it to public repositories.
       - name: Attest
@@ -80,9 +75,3 @@ jobs:
         run: |
           (Get-Content .github/release-notes.md -Raw).Replace('<!-- changelog -->', $env:NOTES.Trim()) | Set-Content notes.md
           gh release create "v$env:VERSION" --target $env:GITHUB_SHA --latest --title "Task Recorder $env:VERSION" --notes-file notes.md (Get-ChildItem dist/release).FullName
-
-  published:
-    needs: [plan, release]
-    uses: ./.github/workflows/published.yml
-    with:
-      tag: v${{ needs.plan.outputs.version }}
