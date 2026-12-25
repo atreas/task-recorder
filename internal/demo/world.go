@@ -12,6 +12,7 @@ import (
 	"github.com/atreas/task-recorder/internal/agentproto"
 	"github.com/atreas/task-recorder/internal/history"
 	"github.com/atreas/task-recorder/internal/process"
+	"github.com/atreas/task-recorder/internal/recorder"
 	"github.com/atreas/task-recorder/internal/winsample"
 )
 
@@ -40,6 +41,8 @@ type World struct {
 	inside   load    // what WSL does as a whole
 	counters agentproto.VM
 	oomSeen  bool
+
+	distro *recorder.Distro // where its side of WSL reports
 }
 
 // NewWorld makes a PC whose past ends now.

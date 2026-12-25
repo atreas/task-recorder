@@ -84,6 +84,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	WritePast(r, w)
 	stopServing, err := r.Serve()
 	if err != nil {
 		t.Fatal(err)
@@ -118,13 +119,9 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 			Threads thread
 		}
 	}{}
-	for tries := 0; live.Table.Last < now.UnixMilli(); tries++ { // until the past is written
-		if tries > 300 {
-			t.Fatal("the past took too long")
-		}
-		live.Table = table{}
-		a.call(http.MethodGet, fmt.Sprintf("/api/live?after=%d", live.Table.Last), nil, &live)
-		time.Sleep(50 * time.Millisecond)
+	a.call(http.MethodGet, "/api/live?after=0", nil, &live)
+	if live.Table.Last < now.UnixMilli() {
+		t.Error("the past is not written yet")
 	}
 
 	t.Run("the past", func(t *testing.T) {

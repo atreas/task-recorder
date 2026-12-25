@@ -164,6 +164,7 @@ func runDemo(dir string, until int) error {
 		return err
 	}
 	defer r.Close()
+	demo.WritePast(r, w)
 	stopServing, err := r.Serve()
 	if err != nil {
 		return err
