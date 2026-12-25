@@ -140,6 +140,7 @@ try {
         $result = Invoke-Documented @install
         Assert-That 'if the new version does not start, the update fails' (-not $result.Succeeded -and $result.Output -like '*the one before is back*')
         Assert-That 'and the older version is back' ((Get-FileHash "$programs\TaskRecorderBackground.exe").Hash -eq $old)
+        Start-Sleep 5 # Explorer can take a while to start the older one, which fails too
         Remove-Item $obstacle
         Get-Process TaskRecorder* | Stop-Process -Force
         Start-Process "$programs\TaskRecorderBackground.exe" '--background'

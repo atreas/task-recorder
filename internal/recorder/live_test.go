@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -98,7 +99,9 @@ func TestProcessesKeepTheirRow(t *testing.T) {
 		if x.Members.Total != len(pc.procs) {
 			t.Errorf("%d processes, want %d", x.Members.Total, len(pc.procs))
 		}
-		return x.Members.Processes
+		rows = x.Members.Processes // in no particular order
+		slices.SortFunc(rows, func(a, b *row) int { return strings.Compare(a.Key, b.Key) })
+		return rows
 	}
 	busy.Owner, small.Owner = "n:build", "n:build"
 	if rows := step(0); !slices.Equal(keysOf(rows), []string{keyOf(busy), keyOf(small)}) || !rows[0].Live || rows[0].particulars == nil || rows[0].PID != 20 {
