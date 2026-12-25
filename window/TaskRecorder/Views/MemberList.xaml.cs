@@ -86,7 +86,10 @@ public partial class MemberList : UserControl
             return "No processes at this moment";
         }
         string by = metric == Metric.Cpu ? metric.Name() : metric.Name().ToLowerInvariant();
-        string shown = moment.IsNow && members.Total > rows ? $"{rows} of {Format.Count(members.Total)} processes" : "Processes";
+        string shown =
+            moment.IsNow && members.Total > rows ? $"{rows} of {Format.Count(members.Total)} processes"
+            : members.Total > members.All.Count ? "The largest processes" // of an app with many
+            : "Processes";
         return $"{shown}, by {by}. Click one for its details.";
     }
 

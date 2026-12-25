@@ -218,6 +218,7 @@ type span struct {
 const (
 	mostProcesses = 150
 	mostMembers   = 120
+	fewMembers    = mostMembers / history.NumScored // so few all have a row
 )
 
 // view reads the table for a span of time from the history.

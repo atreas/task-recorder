@@ -97,6 +97,8 @@ jobs:
       - run: ./build.ps1 -Package
       - name: Install, update and remove it with the commands from the documentation
         run: ./setup/test.ps1
+      - name: The same without administrator rights
+        run: ./setup/test-as-user.ps1
 
   scan:
     name: Linters and security (both systems)

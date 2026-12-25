@@ -8,10 +8,11 @@ Run "build.ps1 -Package" first. This is meant for the clean PCs of GitHub. It
 refuses to run where Task Recorder is installed, because it would remove it.
 
 .PARAMETER Published
-Installs the latest release from GitHub instead of .\dist\release.
+The tag of the latest release, such as v1.2.3, to install that from GitHub
+instead of .\dist\release.
 #>
 [CmdletBinding()]
-param([switch]$Published)
+param([string]$Published)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -61,6 +62,14 @@ function Invoke-Recorder([string]$Path, [hashtable]$Body) {
     Invoke-RestMethod @request
 }
 
+# The beginning of the name of the oldest file says when it was begun. It stays
+# the same when the file is finished.
+function Get-Beginning { Get-ChildItem "$data\history" -File | Sort-Object Name | Select-Object -First 1 | ForEach-Object { $_.Name -replace '^(.*?_\d+)_.*', '$1' } }
+
+function Test-Beginning([string]$Name) { [bool]($Name -and (Get-ChildItem "$data\history" -File -Filter "${Name}_*")) }
+
+function Wait-Removal { for ($i = 0; (Test-Path $programs) -and $i -lt 100; $i++) { Start-Sleep -Milliseconds 100 } }
+
 # Stands in for GitHub. Like there, no type says that a script is text.
 $server = if (-not $Published) {
     Start-Job {
@@ -106,6 +115,7 @@ try {
     Assert-That 'one recorder runs, from its folder' ((Get-Recorder).Path -eq "$programs\TaskRecorderBackground.exe")
     Assert-That 'it is in the Start menu' (Test-Path $shortcut)
     Assert-That 'Windows lists it with its version' ("$((Get-ItemProperty $registration).DisplayVersion).0" -eq (Get-Item "$programs\TaskRecorder.exe").VersionInfo.FileVersion)
+    if ($Published) { Assert-That "which is $Published" ("v$((Get-ItemProperty $registration).DisplayVersion)" -eq $Published) }
     Assert-That 'it starts at sign-in' ((Get-StartupEntry) -eq "`"$programs\TaskRecorderBackground.exe`" --background")
     Assert-That 'and knows it' (Invoke-Recorder status).autostart
 
@@ -114,11 +124,11 @@ try {
     Start-Process "$programs\TaskRecorder.exe"
     $window = @(Get-Process TaskRecorder)
     $before = (Get-Recorder).Id
-    $history = @(Get-ChildItem "$data\history" -Recurse -File).Count
+    $history = Get-Beginning
     Assert-That 'succeeds' (Invoke-Documented @install).Succeeded
     Assert-That 'the window was closed' (-not ($window | Where-Object { -not $_.HasExited }))
     Assert-That 'one new recorder runs' (@(Get-Recorder).Count -eq 1 -and (Get-Recorder).Id -ne $before)
-    Assert-That 'the history is kept' ($history -gt 0 -and @(Get-ChildItem "$data\history" -Recurse -File).Count -ge $history)
+    Assert-That 'the history is kept' (Test-Beginning $history)
     Assert-That 'it still does not start at sign-in' (-not (Get-StartupEntry))
 
     Write-Host 'Update, after it was turned on in the program and off in Task Manager'
@@ -130,20 +140,30 @@ try {
     Assert-That 'succeeds' (Invoke-Documented @install).Succeeded
     Assert-That 'it still does not start at sign-in' (-not (Invoke-Recorder status).autostart)
 
+    Write-Host 'Update and removal while the program cannot be replaced, as if it did not end'
+    $held = [IO.File]::Open("$programs\TaskRecorderBackground.exe", 'Open', 'Read', 'Read')
+    try {
+        $result = Invoke-Documented @install
+        Assert-That 'the update fails and says why' (-not $result.Succeeded -and $result.Output -like '*did not end*')
+        Assert-That 'so does the removal' (-not (Invoke-Documented @remove).Succeeded)
+        Assert-That 'and everything is still there' ((Test-Path $registration) -and (Test-Path $shortcut) -and (Test-Path "$programs\TaskRecorder.exe"))
+    }
+    finally { $held.Dispose() }
+
     Write-Host 'Removal'
     Assert-That 'succeeds' (Invoke-Documented @remove).Succeeded
-    for ($i = 0; (Test-Path $programs) -and $i -lt 100; $i++) { Start-Sleep -Milliseconds 100 }
+    Wait-Removal
     Assert-That 'the programs are gone' (-not (Test-Path $programs))
     Assert-That 'nothing runs' (-not (Get-Process TaskRecorder*))
     Assert-That 'neither the Start menu nor Windows lists it' (-not (Test-Path $shortcut) -and -not (Test-Path $registration))
-    Assert-That 'the history is kept' (Test-Path "$data\history")
+    Assert-That 'the history is kept' (Test-Beginning $history)
 
     Write-Host 'Installation without start at sign-in'
     Assert-That 'succeeds' (Invoke-Documented @installOff).Succeeded
     Assert-That 'it does not start at sign-in' (-not (Get-StartupEntry))
     Invoke-Recorder settings @{ autostart = $true } | Out-Null
     Invoke-Documented @remove | Out-Null
-    for ($i = 0; (Test-Path $programs) -and $i -lt 100; $i++) { Start-Sleep -Milliseconds 100 }
+    Wait-Removal
     Assert-That 'turned on later, the entry is removed all the same' (-not (Get-StartupEntry))
 }
 finally {

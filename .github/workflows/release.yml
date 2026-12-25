@@ -37,7 +37,9 @@ jobs:
       - name: Build and test
         run: ./build.ps1 -Test -Package -Version $env:GITHUB_REF_NAME.TrimStart('v')
       - name: Install, update and remove it
-        run: ./setup/test.ps1
+        run: |
+          ./setup/test.ps1
+          ./setup/test-as-user.ps1
       # Proves that the files were built here from this commit. GitHub offers
       # it to public repositories.
       - name: Attest
