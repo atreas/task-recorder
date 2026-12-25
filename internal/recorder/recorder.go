@@ -272,7 +272,9 @@ func (r *Recorder) showLevels() {
 	}
 	l := r.pcLoad()
 	net := l.netMb / r.settings.NetMbps
-	tip := fmt.Sprintf("CPU %.0f%%   Memory %.0f%%\nDisk %.0f%%, %.1f MB/s\nNetwork %.0f%%, %.1f Mb/s", l.cpu*100, l.memory*100, l.disk*100, l.diskMB, net*100, l.netMb)
+	pc := r.windows.Totals
+	tip := fmt.Sprintf("CPU %.0f%%   Memory %.1f of %s\nDisk %.0f%%, %.1f MB/s\nNetwork %.0f%%, %.1f Mb/s",
+		l.cpu*100, gigabytes(pc[history.WinMem]), sizeText(pc[history.WinMemTotal]), l.disk*100, l.diskMB, net*100, l.netMb)
 	if d := r.reporter(); d != nil && d.totals != nil {
 		tip += fmt.Sprintf("\nWSL memory %.1f of %s", gigabytes(d.totals[history.VMMem]), sizeText(d.totals[history.VMMemTotal]))
 	}
