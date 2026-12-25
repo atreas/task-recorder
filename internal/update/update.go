@@ -31,6 +31,7 @@ const (
 
 	afterStart = time.Minute // or it would add to the load of signing in
 	usually    = 6 * time.Hour
+	afterError = 30 * time.Minute // often there is no connection yet
 	whileInUse = 10 * time.Minute
 	// An update that fails would interrupt the recording each time.
 	betweenAttempts = 24 * time.Hour
@@ -61,8 +62,13 @@ func (u *Updater) Run(ctx context.Context) {
 			return
 		}
 		waiting, err := u.check(ctx)
-		if pause = usually; waiting {
+		switch {
+		case err != nil:
+			pause = afterError
+		case waiting:
 			pause = whileInUse
+		default:
+			pause = usually
 		}
 		// A PC can be offline for days, which is worth one line.
 		if err == nil {

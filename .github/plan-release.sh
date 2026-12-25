@@ -8,6 +8,10 @@ set -euo pipefail
 
 last=$(git tag --list 'v[0-9]*' --sort=-version:refname | sed -n 1p)
 last=${last#v}
+if ! git merge-base --is-ancestor "v$last" HEAD; then
+  echo "This commit is older than version $last. If an old run was started again, that is why." >&2
+  exit 1
+fi
 shipped=(cmd internal window setup/TaskRecorder.iss 'setup/*.png' install.ps1 build.ps1 go.mod LICENSE
   ':!window/TaskRecorder.Tests' ':!*_test.go' ':!*/testdata/*')
 if git diff --quiet "v$last" HEAD -- "${shipped[@]}"; then
