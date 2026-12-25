@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,8 +50,8 @@ func (a api) call(method, path string, body, answer any) {
 }
 
 type group struct {
-	Name   string
-	Values [6][]float64
+	Key, Name string
+	Values    [6][]float64
 }
 
 type thread struct {
@@ -128,10 +130,11 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 	t.Run("the past", func(t *testing.T) {
 		var v table
 		const steps, step, memory = 288, 300_000, 1
+		from := (now.UnixMilli()/step - steps + 1) * step                  // whole steps, as the window asks for them
 		for tries := 0; tries < 100 && v.find("shop-db") == nil; tries++ { // the names of containers come later
 			time.Sleep(100 * time.Millisecond)
 			v = table{}
-			a.call(http.MethodGet, fmt.Sprintf("/api/table?from=%d&step=%d&steps=%d", now.UnixMilli()-steps*step, step, steps), nil, &v)
+			a.call(http.MethodGet, fmt.Sprintf("/api/table?from=%d&step=%d&steps=%d", from, step, steps), nil, &v)
 		}
 		for _, name := range []string{"Fix the checkout total", "shop-db", "Photo Studio", "Night Backup", "VS Code", "blog"} {
 			if v.find(name) == nil {
@@ -155,6 +158,25 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 				}
 			}
 		}
+
+		app := v.find("weather-app")
+		var inside struct{ Processes []group }
+		a.call(http.MethodGet, fmt.Sprintf("/api/members?from=%d&step=%d&steps=%d&group=%s", from, step, steps, url.QueryEscape(app.Key)), nil, &inside)
+		if len(inside.Processes) != 2 {
+			t.Fatalf("processes %+v", inside.Processes)
+		}
+		for m := range 4 {
+			for i, want := range app.Values[m] {
+				for _, p := range inside.Processes {
+					if p.Values[m] != nil {
+						want -= p.Values[m][i]
+					}
+				}
+				if math.Abs(want) > 2 {
+					t.Errorf("metric %d, step %d: the app has %.0f more than its processes", m, i, want)
+				}
+			}
+		}
 	})
 
 	t.Run("events", func(t *testing.T) {
@@ -163,8 +185,11 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 		found := map[recorder.Kind]recorder.Event{}
 		for _, e := range s.Events {
 			found[e.Kind] = e
+			if e.Name == "" {
+				t.Errorf("nobody is behind %q", e.Text)
+			}
 		}
-		for _, k := range []recorder.Kind{"oom", "wslmem", "grow", "disk"} {
+		for _, k := range []recorder.Kind{"cpu", "disk", "net", "grow", "wslmem", "swap", "oom"} {
 			if found[k].Text == "" {
 				t.Errorf("no %q event", k)
 			}
@@ -172,8 +197,10 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 		if n := len(s.Events); n > 25 {
 			t.Errorf("%d events would hide the interesting ones", n)
 		}
-		if e := found["oom"]; e.Name != "Fix the checkout total" {
-			t.Errorf("out of memory because of %q", e.Name)
+		for k, who := range map[recorder.Kind]string{"cpu": "weather-app", "oom": "Fix the checkout total"} {
+			if e := found[k]; e.Name != who {
+				t.Errorf("%s because of %q, not %q", e.Text, e.Name, who)
+			}
 		}
 	})
 
