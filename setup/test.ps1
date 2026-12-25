@@ -126,7 +126,6 @@ try {
 
     if (-not $Published) {
         Write-Host 'Update by itself'
-        $history = Get-Beginning
         # An administrator gets the window as well, and updates wait until it is closed.
         Get-Process TaskRecorder* | Stop-Process -Force
         for ($i = 1; $true; $i++) { # Windows needs a moment to let go of the file
@@ -146,6 +145,7 @@ try {
         Start-Process "$programs\TaskRecorderBackground.exe" '--background'
         Start-Sleep 5
         Assert-That 'an older version runs' ((Invoke-Recorder status).version -eq '0.0.1')
+        $history = Get-Beginning
         $current = $null
         for ($i = 0; $current -ne $version -and $i -lt 120; $i++) {
             Start-Sleep 1
