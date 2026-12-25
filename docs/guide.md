@@ -67,6 +67,7 @@ Trouble with memory also comes as a Windows notification, because there may stil
 - **Stop Chrome inside WSL when WSL has less left than**: off at first. When Linux runs out of memory it stops whatever it thinks best, which can be your editor's server. This stops Chrome and Chromium before that, on the assumption that a browser under test is easier to lose. It checks twice a second, and stops **all** of them inside WSL.
 - **Network speed that counts as 100%**: use the speed of your internet connection rather than that of the cable.
 - **Start recording when I sign in to Windows**: the same switch as in the setup program. Windows has one too, under **Startup apps**. If you turn it off there, it is off here as well.
+- **Install updates automatically**: on at first, see [below](#updating). The portable copy does not have it.
 - **Show network per Windows app**: Windows reveals this to administrators only. It asks for permission, and lasts until the recorder restarts.
 
 ## Stopping something
@@ -89,7 +90,9 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 
 ## Updating
 
-Run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. It closes the old version and starts the new one. Your history, your settings, and your choice about starting at sign-in stay as they are. Task Recorder never looks for updates by itself.
+Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits, and looks again every ten minutes. `recorder.log` says when it has updated.
+
+If you have turned that off under **Alerts and settings**, or do not want to wait, run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. Either way, your history, your settings and your choices stay as they are.
 
 With the portable zip:
 

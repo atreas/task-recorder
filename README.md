@@ -6,7 +6,7 @@
 
 For Windows 10 and 11. No administrator rights needed. [Other ways to install it](#install): with one command, or by asking your AI assistant.
 
-[![CI](https://github.com/atreas/task-recorder/actions/workflows/ci.yml/badge.svg)](https://github.com/atreas/task-recorder/actions/workflows/ci.yml)
+[![CI](https://github.com/atreas/task-recorder/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/atreas/task-recorder/actions/workflows/release.yml)
 
 Something made your PC crawl a minute ago, and by the time Task Manager is open it is over. Or it is still going on, and all Task Manager says is `vmmem`. Task Recorder keeps seven days of history for every process, in Windows and inside WSL, so you can go back to that moment and see what it was.
 
@@ -51,7 +51,7 @@ The guide has [everything that gets a marker](docs/guide.md#looking-back) and [t
 
 You need Windows 11, or Windows 10 from version 1903 on, and a 64-bit Intel or AMD processor. WSL 2 and Docker are optional. **There is no version for Linux itself:** what Task Recorder knows about Linux is for WSL.
 
-**With the setup program.** Download [TaskRecorder-Setup.exe](https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Setup.exe) and run it. It asks one thing: whether to start recording when you sign in to Windows.
+**With the setup program.** Download [TaskRecorder-Setup.exe](https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Setup.exe) and run it. It asks two things: whether to start recording when you sign in to Windows, and whether to install updates automatically.
 
 **With one command.** [This script](install.ps1) downloads the setup program, checks it, and runs it without a window. It works in any terminal, also inside WSL:
 
@@ -69,7 +69,7 @@ Install https://github.com/atreas/task-recorder
 
 None of them needs administrator rights. Recording starts right away, and from then on whenever you sign in, unless you turn that off in the setup program or later under **Alerts and settings**. Click the four small bars in the notification area to open the window. Windows may hide them behind the **^** arrow; drag them onto the taskbar to keep them in sight.
 
-To **update**, do the same again: your history and settings stay. To **remove** it, use **Settings > Apps** in Windows.
+**Updates** install themselves: Task Recorder looks for a new version every six hours, and installs it without a window while its own is closed. Your history and settings stay. You can turn that off in the setup program or under **Alerts and settings**, and update by installing it again. To **remove** it, use **Settings > Apps** in Windows.
 
 **Just looking?** Unpack the [portable zip](https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Portable.zip) and run `TaskRecorder.exe --demo`. That shows a made-up PC with a day of history, and does not record yours. The same zip runs without installing anything.
 
@@ -86,7 +86,7 @@ You do not have to take our word for what is inside. GitHub builds every release
 
 It sees every command line on your PC, so it is fair to ask.
 
-- **Nothing leaves your PC.** There is no account, no telemetry and no update check.
+- **Nothing leaves your PC.** There is no account and no telemetry. The one thing it asks the internet is whether GitHub has a new version, and you can turn that off.
 - **It does not run as administrator.** One optional feature, network use per Windows app, asks for that, for a small helper that only counts bytes.
 - **It runs as root inside WSL**, because only root can see the processes of every user there.
 - **Passwords and tokens in command lines are removed** before anything is saved, as far as they can be recognized.

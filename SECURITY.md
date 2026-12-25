@@ -18,7 +18,7 @@ Everything lies in `%LOCALAPPDATA%\TaskRecorder`.
 
 The load of each processor thread is only kept in memory, for about a minute.
 
-**Nothing is sent anywhere.** The only connections are to itself on `127.0.0.1`, to the local Docker pipe if Docker runs, and to `wsl.exe`.
+**None of this is sent anywhere.** The only connections are to itself on `127.0.0.1`, to the local Docker pipe if Docker runs, to `wsl.exe`, and, for updates, to GitHub.
 
 Command lines can contain passwords. Before one is stored, [`redact`](internal/redact/redact.go) replaces what follows names such as `--token`, `PASSWORD=` or `Authorization: Bearer`, user names and passwords in URLs, and well-known kinds of keys such as those of GitHub or Stripe. **It cannot recognize every secret.** A password that is passed as a plain word looks like any other argument, so treat the history as private.
 
@@ -31,6 +31,14 @@ The setup program installs for you alone, in `%LOCALAPPDATA%\Programs\TaskRecord
 - **GitHub builds it**, from the source at the tag of the release, and signs a statement about that. `gh attestation verify TaskRecorder-Setup.exe --repo atreas/task-recorder` checks it.
 - **[install.ps1](install.ps1)** compares the download with the checksum in the same release. That catches a damaged file, but not someone who can change the release. The statement above does.
 - **It has no code signing certificate**, so Windows cannot name a publisher, and [may warn or refuse](README.md#if-windows-objects).
+
+## Updates
+
+An installed Task Recorder asks GitHub every six hours for the number of the latest release. Like any website, GitHub sees your IP address, and the request says which version of Task Recorder asks. If there is a newer one, it downloads the setup program, compares it with the checksum, and runs it without a window, with your rights.
+
+- **Turn it off** in the setup program, under **Alerts and settings**, or with `-Updates Off` for `install.ps1`. Then it asks nothing. The portable copy never does.
+- **Whoever can publish a release here can run code on your PC**, as with every program that updates itself. The connection is encrypted, and the checksum finds damage, but neither would help against someone who has taken over the repository. If that is too much trust for you, turn updates off and check each release with `gh attestation verify`.
+- **It never goes back** to an older version. A failed update is tried again after a day, and the old version goes on recording.
 
 ## Rights
 
@@ -61,4 +69,4 @@ The window talks to the recorder on `127.0.0.1`. Because command lines are priva
 
 ## How this is checked
 
-Each change runs `staticcheck`, `govulncheck`, `gosec` and the .NET analyzers, and searches all commits for secrets. The readers of the history and of the agent's messages are fuzz-tested, and so is the code that hides secrets. The recorder has no third-party dependencies. Actions in the build are pinned to exact commits, and what compiles and tests the window and makes the setup program is locked by hash. With each change, the setup program installs, updates and removes Task Recorder for real on a clean PC.
+Each change runs `staticcheck`, `govulncheck`, `gosec` and the .NET analyzers, and searches all commits for secrets. The readers of the history and of the agent's messages are fuzz-tested, and so is the code that hides secrets. The recorder has no third-party dependencies. Actions in the build are pinned to exact commits, and what compiles and tests the window and makes the setup program is locked by hash. With each change, the setup program installs, updates and removes Task Recorder for real on a clean PC, and an older version has to update itself. Only what has passed all of this is released.
