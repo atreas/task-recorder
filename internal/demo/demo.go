@@ -29,17 +29,12 @@ const (
 	liveStep   = time.Second
 )
 
-// Run writes a day of history up to now and then goes on live until stop is
-// closed.
-func Run(r *recorder.Recorder, w *World, stop <-chan struct{}) {
-	distro := r.Attach(distroName, w, w.start)
-	tick := func(at time.Time) {
-		for _, m := range w.linux(at) {
-			distro.Receive(m, at)
-		}
-	}
+// WritePast writes a day of history up to now. Nobody should ask for it before
+// that, because the window reads the past only once.
+func WritePast(r *recorder.Recorder, w *World) {
+	w.distro = r.Attach(distroName, w, w.start)
 	for at := w.start; at.Before(w.now); {
-		tick(at)
+		w.tick(at)
 		r.Step(at)
 		if w.now.Sub(at) > recent {
 			at = at.Add(coarseStep)
@@ -47,18 +42,29 @@ func Run(r *recorder.Recorder, w *World, stop <-chan struct{}) {
 			at = at.Add(fineStep)
 		}
 	}
-	tick(time.Now()) // or it would count as stuck, if all this has taken long
+	w.tick(time.Now()) // or it would count as stuck, if all this has taken long
+}
+
+// Run goes on live after WritePast, until stop is closed.
+func Run(r *recorder.Recorder, w *World, stop <-chan struct{}) {
 	go func() {
 		t := time.NewTicker(liveStep)
 		defer t.Stop()
 		for {
 			select {
 			case at := <-t.C:
-				tick(at)
+				w.tick(at)
 			case <-stop:
 				return
 			}
 		}
 	}()
 	r.Run(stop)
+}
+
+// tick reports what happens inside WSL.
+func (w *World) tick(at time.Time) {
+	for _, m := range w.linux(at) {
+		w.distro.Receive(m, at)
+	}
 }
