@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org).
 
-## 1.0.0, unreleased
+## 1.0.0, 2026-12-25
 
 First public version.
 
