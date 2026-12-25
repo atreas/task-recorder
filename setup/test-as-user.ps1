@@ -16,10 +16,21 @@ $password = (New-Object Net.NetworkCredential '', "aA1!$([guid]::NewGuid())").Se
 New-LocalUser ordinary -Password $password | Out-Null
 Add-LocalGroupMember -SID S-1-5-32-545 -Member ordinary # Users
 
+# The new process gets the variables of this one, so it has to find its own
+# folders. The modules of PowerShell 7 are not for Windows PowerShell.
+$command = @"
+`$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+`$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+`$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+`$env:TEMP = `$env:TMP = "`$env:LOCALAPPDATA\Temp"
+`$env:PSModulePath = "`$PSHOME\Modules"
+New-Item `$env:TEMP -ItemType Directory -Force | Out-Null
+& '$PSScriptRoot\test.ps1' -Published '$Published'
+"@
 $output = Join-Path $env:RUNNER_TEMP 'as-user'
 $start = @{
     FilePath               = 'powershell.exe'
-    ArgumentList           = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\test.ps1`" $(if ($Published) { "-Published $Published" })"
+    ArgumentList           = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)))"
     Credential             = New-Object pscredential ordinary, $password
     LoadUserProfile        = $true
     WorkingDirectory       = $env:SystemRoot

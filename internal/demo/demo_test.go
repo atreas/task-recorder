@@ -163,7 +163,7 @@ func TestRecordingFromEndToEnd(t *testing.T) {
 			t.Fatalf("processes %+v", inside.Processes)
 		}
 		for m := range 4 {
-			for i, want := range app.Values[m] {
+			for i, want := range app.Values[m][:steps-1] { // the last one still grows
 				for _, p := range inside.Processes {
 					if p.Values[m] != nil {
 						want -= p.Values[m][i]
