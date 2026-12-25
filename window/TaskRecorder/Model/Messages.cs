@@ -226,6 +226,15 @@ public sealed class SettingsChange
     public bool? Autostart { get; set; }
 }
 
+/// <summary>Hides the incidents that the user has seen.</summary>
+[DataContract]
+public sealed class ClearRequest
+{
+    /// <summary>When the newest of them began.</summary>
+    [DataMember(Name = "until")]
+    public long Until { get; set; }
+}
+
 /// <summary>Asks what stopping a group would stop, or does it for the processes agreed to.</summary>
 [DataContract]
 public sealed class StopRequest

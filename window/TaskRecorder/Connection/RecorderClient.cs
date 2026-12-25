@@ -75,6 +75,9 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
 
     public Task ChangeSettingsAsync(SettingsChange change) => PostAsync<SettingsChange, Nothing>("api/settings", change, Patience);
 
+    public Task ClearIncidentsAsync(long until) =>
+        PostAsync<ClearRequest, Nothing>("api/clear", new ClearRequest { Until = until }, Patience);
+
     public Task TraceNetworkAsync() => PostAsync<Nothing, Nothing>("api/trace", new Nothing(), Timeout.InfiniteTimeSpan); // people take their time
 
     public Task<StopAnswer> StopAsync(StopRequest request) => PostAsync<StopRequest, StopAnswer>("api/stop", request, Patience);

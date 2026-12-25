@@ -226,3 +226,21 @@ func TestStopping(t *testing.T) {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
+
+func TestClearingEvents(t *testing.T) {
+	r, _ := newTest(t)
+	r.events.happened(outOfMem, 1000, 2, "Old", nil)
+	r.events.happened(outOfMem, 2000, 2, "New", nil)
+	if w := post(r, "/api/clear", map[string]any{"until": 1000}); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	w := httptest.NewRecorder()
+	r.routes().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	var s status
+	if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Events) != 1 || s.Events[0].Text != "New" {
+		t.Errorf("events %+v", s.Events)
+	}
+}

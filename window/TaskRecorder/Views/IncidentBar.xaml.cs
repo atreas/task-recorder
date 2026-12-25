@@ -16,6 +16,7 @@ public partial class IncidentBar : UserControl
         InitializeComponent();
         NowButton.Switched += (_, _) => NowClicked?.Invoke(this, EventArgs.Empty);
         AllButton.Click += (_, _) => AllClicked?.Invoke(this, EventArgs.Empty);
+        ClearButton.Click += (_, _) => Cleared?.Invoke(this, shown[0].Start);
     }
 
     public event EventHandler? NowClicked;
@@ -23,6 +24,9 @@ public partial class IncidentBar : UserControl
     public event EventHandler? AllClicked;
 
     public event EventHandler<Incident>? Chosen;
+
+    /// <summary>The user wants to see none of them any more. It says when the newest one began.</summary>
+    public event EventHandler<long>? Cleared;
 
     public void Show(Scene scene)
     {
@@ -57,6 +61,7 @@ public partial class IncidentBar : UserControl
             }
         }
         Hint.SetVisible(incidents.Length == 0);
+        ClearButton.SetVisible(incidents.Length > 0);
         AllButton.SetVisible(incidents.Length > AlwaysFit);
         AllButton.Content = $"All events ({incidents.Length})";
     }

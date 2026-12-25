@@ -182,6 +182,24 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
     }
 
     [Fact]
+    public Task Events_can_be_cleared()
+    {
+        recorder.Status.Incidents = [new Incident { Start = 1000, Text = "Old" }, new Incident { Start = 2000, Text = "New" }];
+        return WithWindowAsync(async window =>
+        {
+            recorder.Status.Incidents = [.. recorder.Status.Incidents, new Incident { Start = 3000, Text = "Not seen yet" }];
+            await Ui.PressAsync(window.Incidents.ClearButton);
+            IncidentButton[] Buttons() => [.. window.Incidents.Buttons.Children.OfType<IncidentButton>()];
+            await ui.WaitForAsync("the rest", () => Buttons().Length == 1);
+            Assert.Equal("Not seen yet", Buttons().Single().Incident.Text);
+
+            await Ui.PressAsync(window.Incidents.ClearButton);
+            await ui.WaitForAsync("nothing", () => window.Incidents.Hint.IsVisible);
+            Assert.False(window.Incidents.ClearButton.IsVisible);
+        });
+    }
+
+    [Fact]
     public Task Numbers_that_are_painted_can_be_read_out() =>
         WithWindowAsync(async window =>
         {

@@ -41,7 +41,7 @@ A long range has fewer points than seconds: one for every four minutes in 24 hou
 
 ### Events
 
-Task Recorder notices by itself when something is out of the ordinary, and who did most of it. **Jump to** lists the latest of these events, and **All events** the rest. A click shows the moment when it was in full swing, with the culprit selected.
+Task Recorder notices by itself when something is out of the ordinary, and who did most of it. **Jump to** lists the latest of these events, and **All events** the rest. A click shows the moment when it was in full swing, with the culprit selected. **Clear** removes all events from the list. The history stays, and what happens after that is listed again.
 
 ![Clicking on events](images/alerts.gif)
 

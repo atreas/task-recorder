@@ -32,6 +32,10 @@ type Event struct {
 	Who   string  `json:"who"`   // key of the group that did most of it
 	Name  string  `json:"name"`
 	Text  string  `json:"text"`
+
+	// The person has seen enough of it. It is kept, because if it still goes
+	// on, it would come back as a new event at once.
+	Cleared bool `json:"cleared,omitempty"`
 }
 
 // culprit finds the group behind something. It is only called when needed.
@@ -73,6 +77,14 @@ func (l *eventLog) finish() {
 // forget drops the events that ended before a time.
 func (l *eventLog) forget(before time.Time) {
 	l.list = slices.DeleteFunc(l.list, func(e *Event) bool { return e.End != 0 && e.End < before.UnixMilli() })
+}
+
+// clear hides the events that began up to a time. Later ones are not in the list
+// that the person has seen.
+func (l *eventLog) clear(until int64) {
+	for _, e := range l.list {
+		e.Cleared = e.Cleared || e.Start <= until
+	}
 }
 
 func (l *eventLog) add(e *Event) {
@@ -150,7 +162,7 @@ func (l *eventLog) feed(kind Kind, now, length int64, value float64, who culprit
 }
 
 // starts says whether an event has begun. One that ended just before is
-// carried on.
+// carried on, unless it was cleared.
 func (l *eventLog) starts(d *detector, now, length int64, value float64) bool {
 	const together = 120_000
 	if value < d.on {
@@ -164,7 +176,7 @@ func (l *eventLog) starts(d *detector, now, length int64, value float64) bool {
 		return false
 	}
 	d.spent = 0
-	if e := l.newest(d.kind, func(*Event) bool { return true }); e != nil && e.End != 0 && d.since-e.End < together {
+	if e := l.newest(d.kind, func(*Event) bool { return true }); e != nil && !e.Cleared && e.End != 0 && d.since-e.End < together {
 		e.End = 0
 		d.active = e
 		return true

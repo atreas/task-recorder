@@ -103,6 +103,14 @@ public sealed class RecorderClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Clearing_says_which_events_were_seen()
+    {
+        await client.ClearIncidentsAsync(1234);
+        Assert.StartsWith("POST /api/clear HTTP/1.1\n", Request, StringComparison.Ordinal);
+        Assert.EndsWith("\n{\"until\":1234}", Request, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Stopping_says_exactly_which_processes()
     {
         server.Answer = _ => (200, """{"processes":[{"key":"b","name":"Ben","pid":2,"memory":3}],"kept":1}""");
