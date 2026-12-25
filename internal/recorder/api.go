@@ -176,13 +176,19 @@ type status struct {
 	Events    []Event  `json:"events"`
 	Settings  Settings `json:"settings"`
 	Autostart bool     `json:"autostart"`
+	Version   string   `json:"version"`
+	Updates   *bool    `json:"updates"` // null if this copy cannot be updated
 	Traced    bool     `json:"traced"`
 	Bytes     int64    `json:"bytes"`
 	Oldest    int64    `json:"oldest"`
 }
 
 func (r *Recorder) serveStatus(w http.ResponseWriter, _ *http.Request) {
-	s := status{Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On()}
+	s := status{Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On(), Version: r.cfg.Version}
+	if r.cfg.Updates != nil {
+		on := r.cfg.Updates.On()
+		s.Updates = &on
+	}
 	s.Bytes, s.Oldest = r.store.Usage()
 	r.mu.Lock()
 	s.WSLUp, s.Settings, s.Traced = r.vmUp, r.settings, r.cfg.TraceNetwork == nil || time.Now().Before(r.tracedUntil)
@@ -220,6 +226,7 @@ func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {
 	var in struct {
 		Settings  *Settings `json:"settings"`
 		Autostart *bool     `json:"autostart"`
+		Updates   *bool     `json:"updates"`
 	}
 	if !accept(w, q, &in) {
 		return
@@ -230,8 +237,18 @@ func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 	}
-	if in.Autostart != nil {
-		if err := r.cfg.Startup.Set(*in.Autostart); err != nil {
+	if in.Updates != nil && r.cfg.Updates == nil {
+		http.Error(w, "this copy cannot update itself", http.StatusBadRequest)
+		return
+	}
+	for _, c := range []struct {
+		choice *bool
+		of     Switch
+	}{{in.Autostart, r.cfg.Startup}, {in.Updates, r.cfg.Updates}} {
+		if c.choice == nil {
+			continue
+		}
+		if err := c.of.Set(*c.choice); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

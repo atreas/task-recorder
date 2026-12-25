@@ -21,6 +21,7 @@ const (
 
 	stringType = 1
 	binaryType = 3
+	numberType = 4
 )
 
 // Tests use other keys.
@@ -69,10 +70,10 @@ func (s Startup) Set(on bool) error {
 
 // readValue returns false if there is no such value, or no room for it.
 func readValue(key, name string, to unsafe.Pointer, room uintptr) bool {
-	const stringOrBinary = 2 | 8
+	const anyOfThem = 2 | 8 | 16
 	size := uint32(room)
 	r, _, _ := Advapi32.NewProc("RegGetValueW").Call(currentUser, uintptr(unsafe.Pointer(UTF16(key))), uintptr(unsafe.Pointer(UTF16(name))),
-		stringOrBinary, 0, uintptr(to), uintptr(unsafe.Pointer(&size)))
+		anyOfThem, 0, uintptr(to), uintptr(unsafe.Pointer(&size)))
 	return r == 0
 }
 

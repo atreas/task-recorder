@@ -70,6 +70,7 @@
       <TextBlock Grid.Row="3" Grid.Column="2" Margin="0,12,0,0" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="Mb/s" />
     </Grid>
     <CheckBox x:Name="Autostart" Margin="0,14,0,0" Content="Start recording when I sign in to Windows" />
+    <CheckBox x:Name="Updates" Margin="0,8,0,0" Content="Install updates automatically" />
     <StackPanel x:Name="Tracing">
       <Button x:Name="TraceButton" Margin="0,16,0,4" HorizontalAlignment="Left" Content="Show network per Windows app…" />
       <TextBlock
@@ -88,9 +89,12 @@
       TextWrapping="Wrap"
       Visibility="Collapsed"
     />
-    <StackPanel Margin="0,18,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
-      <Button Content="Cancel" IsCancel="True" />
-      <Button x:Name="SaveButton" Margin="8,0,0,0" Content="Save" IsDefault="True" Style="{StaticResource PrimaryButton}" />
-    </StackPanel>
+    <DockPanel Margin="0,18,0,0">
+      <TextBlock x:Name="Version" VerticalAlignment="Center" Style="{StaticResource DimText}" />
+      <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+        <Button Content="Cancel" IsCancel="True" />
+        <Button x:Name="SaveButton" Margin="8,0,0,0" Content="Save" IsDefault="True" Style="{StaticResource PrimaryButton}" />
+      </StackPanel>
+    </DockPanel>
   </StackPanel>
 </Window>

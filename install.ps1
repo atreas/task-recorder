@@ -10,15 +10,20 @@ In any terminal:
 This downloads the setup program of the latest release, checks it against the
 published checksum, and runs it without a window or a question. It installs for
 the current user and needs no administrator rights. Running it again updates
-Task Recorder; the history and the settings stay.
+Task Recorder; the history and the settings stay. From then on it updates
+itself.
 
 .PARAMETER Startup
 On or Off: whether Task Recorder starts when this user signs in to Windows.
 Without it, a first installation turns it on, and an update leaves it as it is.
 
     powershell.exe -c "& ([scriptblock]::Create((irm https://github.com/atreas/task-recorder/releases/latest/download/install.ps1))) -Startup Off"
+
+.PARAMETER Updates
+On or Off: whether Task Recorder installs new versions by itself. Without it, a
+first installation turns that on, and an update leaves it as it is.
 #>
-param([string]$Startup) # ValidateSet would fail in iex
+param([string]$Startup, [string]$Updates) # ValidateSet would fail in iex
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -27,6 +32,7 @@ param([string]$Startup) # ValidateSet would fail in iex
     $source = 'https://github.com/atreas/task-recorder/releases/latest/download'
 
     if ($Startup -notin '', 'On', 'Off') { throw '-Startup can be On or Off.' }
+    if ($Updates -notin '', 'On', 'Off') { throw '-Updates can be On or Off.' }
     if ($env:OS -ne 'Windows_NT') {
         throw 'Task Recorder is a Windows program. Inside WSL, run this with powershell.exe, so that it installs on the Windows side.'
     }
@@ -69,8 +75,11 @@ param([string]$Startup) # ValidateSet would fail in iex
 
         Write-Host 'Installing...'
         $options = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`""
-        if ($Startup -eq 'On') { $options += '/MERGETASKS="startup"' }
-        if ($Startup -eq 'Off') { $options += '/MERGETASKS="!startup"' }
+        $choices = @(
+            @{ On = 'startup'; Off = '!startup' }[$Startup]
+            @{ On = 'updates'; Off = '!updates' }[$Updates]
+        ) -ne $null
+        if ($choices) { $options += "/MERGETASKS=`"$($choices -join ',')`"" }
         # Start-Process -Wait would also wait for the recorder, which does not end.
         $process = Start-Process $setup $options -PassThru
         $null = $process.Handle # without it, there is no exit code
@@ -100,6 +109,7 @@ param([string]$Startup) # ValidateSet would fail in iex
     $windows = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
     $installed = Get-ItemProperty "$windows\Uninstall\io.github.atreas.task-recorder_is1"
     $starts = Get-ItemProperty "$windows\Run" -Name TaskRecorder -ErrorAction SilentlyContinue
+    $updates = (Get-ItemProperty 'HKCU:\Software\TaskRecorder').Updates
     Write-Host @"
 
 Task Recorder $($installed.DisplayVersion) is installed and recording.
@@ -107,6 +117,7 @@ Task Recorder $($installed.DisplayVersion) is installed and recording.
   Open it       Click the four small bars in the notification area. Windows may
                 hide them behind the arrow. Or use the Start menu.
   With Windows  $(if ($starts) { 'It starts when you sign in.' } else { 'It does not start by itself.' }) "Alerts and settings" changes that.
+  Updates       $(if ($updates) { 'It installs them by itself.' } else { 'It does not install them by itself.' }) The same place changes that.
   Remove it     Settings > Apps, or $($installed.QuietUninstallString)
 "@
 }

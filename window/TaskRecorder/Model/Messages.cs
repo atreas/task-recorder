@@ -205,6 +205,13 @@ public sealed class Status
     [DataMember(Name = "autostart")]
     public bool Autostart { get; set; }
 
+    [DataMember(Name = "version")]
+    public string? Version { get; set; }
+
+    /// <summary>Whether it installs new releases by itself, or null if this copy cannot.</summary>
+    [DataMember(Name = "updates")]
+    public bool? Updates { get; set; }
+
     [DataMember(Name = "traced")]
     public bool Traced { get; set; }
 
@@ -224,6 +231,9 @@ public sealed class SettingsChange
 
     [DataMember(Name = "autostart", EmitDefaultValue = false)]
     public bool? Autostart { get; set; }
+
+    [DataMember(Name = "updates", EmitDefaultValue = false)]
+    public bool? Updates { get; set; }
 }
 
 /// <summary>Hides the incidents that the user has seen.</summary>

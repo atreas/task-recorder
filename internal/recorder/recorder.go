@@ -42,8 +42,9 @@ type Sampler interface {
 	Stop(p *process.Proc) error
 }
 
-// Startup says whether the recorder starts when the person signs in.
-type Startup interface {
+// Switch is a choice that is not kept with the settings, because Windows or
+// the setup program have it too.
+type Switch interface {
 	On() bool
 	Set(on bool) error
 }
@@ -52,10 +53,12 @@ type Startup interface {
 type Config struct {
 	Dir     string // where history and settings are kept
 	Windows Sampler
-	Startup Startup
+	Startup Switch // starts when the person signs in
 
 	// The rest is optional.
 
+	Version    string
+	Updates    Switch                               // installs new releases; nil for a copy that cannot
 	Show       func(levels tray.Levels, tip string) // after every sample
 	Warn       func(title, text string)
 	Containers func() (map[string]string, error) // their names by short ID
