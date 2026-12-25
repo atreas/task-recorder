@@ -323,7 +323,7 @@ public partial class MainWindow : Window
         choice.Side = null;
         choice.Mode = GroupMode.Owner;
         choice.SortBy = incident.SortBy;
-        choice.Time = incident.Moment;
+        choice.Time = incident.MomentIn(Range.Step);
         LookAround(parts: 3);
         Choose(string.IsNullOrEmpty(incident.Who) ? null : incident.Who);
     }

@@ -13,6 +13,10 @@ public sealed record Incident
     [DataMember(Name = "start")]
     public long Start { get; set; }
 
+    /// <summary>0 while it goes on.</summary>
+    [DataMember(Name = "end")]
+    public long End { get; set; }
+
     /// <summary>When it was at its worst, or 0.</summary>
     [DataMember(Name = "peak")]
     public long Peak { get; set; }
@@ -30,8 +34,21 @@ public sealed record Incident
     [DataMember(Name = "text")]
     public string Text { get; set; } = "";
 
-    /// <summary>The moment to look at.</summary>
-    public long Moment => Peak != 0 ? Peak : Start;
+    /// <summary>
+    /// The moment to look at in a table with steps of this length. That is the
+    /// peak, unless it is so close to the beginning or the end that only the step
+    /// next to it shows what was going on.
+    /// </summary>
+    public long MomentIn(long step)
+    {
+        long peak = Peak != 0 ? Peak : Start;
+        long from = (peak - 1) / step * step;
+        bool LastsAllThrough(long begin) => begin >= Start && begin + step <= End;
+        return LastsAllThrough(from) ? peak
+            : LastsAllThrough(from + step) ? from + (2 * step)
+            : LastsAllThrough(from - step) ? from
+            : peak;
+    }
 
     /// <summary>The metric it is about, or null if it is worse than that.</summary>
     public Metric? About =>
