@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/atreas/task-recorder/internal/history"
+	"github.com/atreas/task-recorder/internal/process"
 )
 
 // balance makes the table add up. Windows measures the whole PC, Linux the
@@ -17,6 +18,9 @@ import (
 //   - Each side has an account. What its processes do not explain becomes a row
 //     of its own, and if they claim more than the side used, all of them are
 //     scaled down.
+//
+// For that it always needs all processes, whichever of them get a row. Then an
+// app shows the same numbers as the list of its processes.
 type balance struct {
 	a        *history.Aggregate
 	length   []float64 // ms of data from Windows, by step
@@ -25,8 +29,7 @@ type balance struct {
 	cached   values // memory that the virtual machine holds without using it
 	traced   bool   // whether network traffic is known for any Windows app
 
-	// The rows for what no process explains.
-	restWSL, restWin, cache, blind *row
+	cache, blind *row // both are part of WSL
 }
 
 // account is what one side used.
@@ -34,51 +37,68 @@ type account struct {
 	used    figures // measured
 	claimed figures // by all rows together
 	rows    []*row
+	rest    *row // one of them, for what no other explains
 }
+
+// restKey is the key for all processes of a source that get no row of their own.
+func restKey(source string) string { return "x|rest" + keySeparator + source }
 
 func newBalance(a *history.Aggregate, m mode) *balance {
 	n := a.N
-	b := &balance{
-		a: a, length: a.Length[history.Windows], vm: newFigures(n), cached: make(values, n),
-		wsl: account{used: newFigures(n), claimed: newFigures(n)},
-		win: account{used: newFigures(n), claimed: newFigures(n)},
-	}
+	b := &balance{a: a, length: a.Length[history.Windows], vm: newFigures(n), cached: make(values, n)}
 	if b.length == nil {
 		b.length = make([]float64, n)
 	}
 	extra := func(key, name, side, about, note string) *row {
 		return &row{Key: "x|" + key, identity: &identity{Name: name, About: about, Side: side, Note: note}, Values: newFigures(n)}
 	}
-	b.restWSL = extra("wslrest", "Linux kernel and short commands", sideWSL, "WSL",
+	wsl := extra("wslrest", "Linux kernel and short commands", sideWSL, "WSL",
 		"Work inside WSL that no single process accounts for: swapping, disk and network handling, shared memory, and commands that start and finish between two samples.")
 	b.cache = extra("wslcache", "WSL cache and unused memory", sideWSL, "WSL",
 		"Memory the WSL virtual machine holds but its programs are not using: cached files, and memory freed by programs that ended. Programs inside WSL can use it at once, but Windows does not get it back.")
 	b.blind = extra("wslblind", "WSL, no details", sideWSL, "WSL",
 		"WSL was running but nothing inside it was reporting at this moment. It may have been starting, stopping, or too overloaded to answer.")
-	b.restWin = extra("winrest", "Windows kernel and shared memory", sideWindows, "Windows",
+	win := extra("winrest", "Windows kernel and shared memory", sideWindows, "Windows",
 		"Drivers, the Windows file cache, memory that several programs share, and programs that start and finish between two samples.")
 	if m == byProcess { // only the largest have a row of their own
-		b.restWSL.Name = "Smaller processes and Linux kernel"
-		b.restWSL.Note = "All WSL processes too small for a row of their own. " + b.restWSL.Note
-		b.restWin.Name = "Smaller processes and Windows kernel"
-		b.restWin.Note = "All Windows processes too small for a row of their own. " + b.restWin.Note
+		wsl.Name = "Smaller processes and Linux kernel"
+		wsl.Note = "All WSL processes too small for a row of their own. " + wsl.Note
+		win.Name = "Smaller processes and Windows kernel"
+		win.Note = "All Windows processes too small for a row of their own. " + win.Note
 	}
+	b.wsl = account{used: newFigures(n), claimed: newFigures(n), rows: []*row{wsl}, rest: wsl}
+	b.win = account{used: newFigures(n), claimed: newFigures(n), rows: []*row{win}, rest: win}
 	return b
 }
 
-// add takes in the row of a group.
-func (b *balance) add(x *row) {
-	if x.Side == sideWSL {
-		b.wsl.add(x)
-		return
+// fill takes in all groups. describe completes the row of one.
+func (b *balance) fill(describe func(*row, *history.Group)) {
+	for _, g := range b.a.Groups {
+		x := newRow(b.a, g)
+		if g.Def.Owner == process.OwnerVM { // there are several if WSL was restarted
+			b.vm.add(&x.Values)
+			continue
+		}
+		if g.Key == restKey(g.Source) {
+			b.side(x).rest.Values.add(&x.Values)
+		} else {
+			describe(x, g)
+			b.side(x).rows = append(b.side(x).rows, x)
+		}
+		b.claim(x)
 	}
-	b.win.add(x)
-	b.traced = b.traced || x.Values[history.Net] != nil
 }
 
-func (c *account) add(x *row) {
-	c.rows = append(c.rows, x)
-	c.claimed.add(&x.Values)
+func (b *balance) side(x *row) *account {
+	if x.Side == sideWSL {
+		return &b.wsl
+	}
+	return &b.win
+}
+
+func (b *balance) claim(x *row) {
+	b.side(x).claimed.add(&x.Values)
+	b.traced = b.traced || x.Side == sideWindows && x.Values[history.Net] != nil
 }
 
 // settle closes the accounts and returns all rows that are worth showing.
@@ -92,9 +112,9 @@ func (b *balance) settle() []*row {
 		}
 	}
 	if !b.traced {
-		b.restWin.Note += " All Windows network traffic is here too, because Windows only reveals it per program to an administrator."
+		b.win.rest.Note += " All Windows network traffic is here too, because Windows only reveals it per program to an administrator."
 	}
-	rows := slices.Concat(b.wsl.rows, b.win.rows, []*row{b.restWSL, b.cache, b.blind, b.restWin})
+	rows := slices.Concat(b.wsl.rows, b.win.rows, []*row{b.cache, b.blind})
 	rows = slices.DeleteFunc(rows, func(x *row) bool { return !x.Values.noticeable() })
 	slices.SortFunc(rows, byKey)
 	return rows
@@ -108,7 +128,7 @@ func (b *balance) settleStep(m history.Metric, i int) {
 	total := convert(m, a.Win[m][i], b.length[i], a.Threads)
 	host := min(total, b.vm[m][i])
 	guest := min(total, convert(m, a.VM[vmTotals[m]][i], a.VMLength[i], a.Threads))
-	reporting, rest := a.VMLength[i] > 0, b.restWSL
+	reporting, rest := a.VMLength[i] > 0, b.wsl.rest
 	if !reporting {
 		rest = b.blind
 	}
@@ -128,16 +148,16 @@ func (b *balance) settleStep(m history.Metric, i int) {
 		left -= b.cached[i]
 	}
 	b.wsl.settle(m, i, used, rest)
-	b.win.settle(m, i, left, b.restWin)
+	b.win.settle(m, i, left, b.win.rest)
 }
 
-// settle sets what the side used in a step. rest gets what the rows do not
-// explain.
+// settle sets what the side used in a step. What the rows do not explain is
+// added to rest.
 func (c *account) settle(m history.Metric, step int, used float64, rest *row) {
 	c.used[m][step] = used
 	claimed := c.claimed[m][step]
 	if claimed <= used {
-		rest.Values[m][step] = used - claimed
+		rest.Values[m][step] += used - claimed
 		return
 	}
 	for _, x := range c.rows {

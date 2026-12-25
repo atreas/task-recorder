@@ -4,6 +4,7 @@ package recorder
 
 import (
 	"context"
+	"math"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -152,6 +153,67 @@ func TestNoProcessDoesMoreThanThePC(t *testing.T) {
 	}
 	if got := x.Members.Processes[0].Values[history.Disk][0]; got > 1000 {
 		t.Errorf("%.0f KB/s", got)
+	}
+}
+
+// An app shows the same numbers as its processes, wherever they are listed. All
+// of them are scaled down here, because what they read came from the cache.
+func TestAppsAndTheirProcessesAgree(t *testing.T) {
+	const (
+		small = 70 // more than get a row
+		each  = 1e6
+		large = 20e6
+		moved = 1e6 / 1024 // KB/s, by the disks
+	)
+	r, pc := newTest(t)
+	for i := range uint32(small) {
+		pc.start(100+i, "small.exe", 5)
+	}
+	first, second := pc.start(20, "copy.exe", 100), pc.start(24, "copy.exe", 100)
+	r.Step(boot)
+	for _, p := range pc.procs {
+		p.Owner, p.Redefine, p.Now.Disk = "n:small", true, each
+		if p == first || p == second {
+			p.Owner, p.Now.Disk = "n:copy", large
+		}
+		p.PendDisk = p.Now.Disk
+	}
+	now := boot.Add(seconds(1))
+	r.Step(now)
+
+	disk := func(rows []*row, key string) (sum float64) {
+		for _, x := range rows {
+			if key == "" || x.Key == key {
+				sum += x.Values[history.Disk][0]
+			}
+		}
+		return sum
+	}
+	const app = "@win|n:copy"
+	process := processKey(first.Source, &first.Def)
+	past := span{boot.UnixMilli(), 1000, 1}
+	want := moved * large / (small*each + 2*large)
+	for _, c := range []struct {
+		mode  mode
+		group string
+		want  float64
+	}{{"", app, 2 * want}, {byProcess, process, want}} {
+		live, err := r.live(t.Context(), liveRequest{mode: c.mode, group: c.group})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, got := range map[string]float64{
+			"in the list":            disk(r.view(past, c.mode).Groups, c.group),
+			"by its processes":       disk(r.members(past, c.mode, c.group).Processes, ""),
+			"in the list, live":      disk(live.Table.Groups, c.group),
+			"by its processes, live": disk(live.Members.Processes, ""),
+			"everything in the list": disk(r.view(past, c.mode).Groups, "") * c.want / moved,
+			"everything, live":       disk(live.Table.Groups, "") * c.want / moved,
+		} {
+			if math.Abs(got-c.want) > 1 {
+				t.Errorf("%s %s: %.0f KB/s, want %.0f", c.group, name, got, c.want)
+			}
+		}
 	}
 }
 

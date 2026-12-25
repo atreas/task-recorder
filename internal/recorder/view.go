@@ -181,6 +181,28 @@ func (m mode) key() history.KeyFunc {
 	return ownerKey
 }
 
+// within gives each process of one group its own key, and "" to all others.
+func (m mode) within(group string) history.KeyFunc {
+	groupOf := m.key()
+	return func(source string, d *history.Def) string {
+		if groupOf(source, d) != group {
+			return ""
+		}
+		return processKey(source, d)
+	}
+}
+
+// only leaves the processes in keys apart, and the virtual machine of WSL. The
+// others are put together, because the balance needs them all the same.
+func only(keys map[string]bool, key history.KeyFunc) history.KeyFunc {
+	return func(source string, d *history.Def) string {
+		if k := key(source, d); keys[k] || d.Owner == process.OwnerVM {
+			return k
+		}
+		return restKey(source)
+	}
+}
+
 func processKey(source string, d *history.Def) string {
 	started := cmp.Or(d.StartID, uint64(d.Start))
 	return source + keySeparator + strconv.FormatUint(uint64(d.PID), 10) + keySeparator + strconv.FormatUint(started, 10)
@@ -203,18 +225,12 @@ func (r *Recorder) view(s span, m mode) *table {
 	r.viewMu.Lock()
 	defer r.viewMu.Unlock()
 	defer debug.FreeOSMemory() // a long span takes a lot, and may be asked for only once
-	var only map[string]bool
+	key := m.key()
 	if m == byProcess {
-		first := r.aggregate(s, m.key(), nil, true)
-		only = first.Best(mostProcesses)
-		for key, g := range first.Groups {
-			if g.Def.Owner == process.OwnerVM { // the balance needs it
-				only[key] = true
-			}
-		}
-		r.seen.wantGroups = maps.Clone(only)
+		r.seen.wantGroups = r.aggregate(s, key, true).Best(mostProcesses)
+		key = only(r.seen.wantGroups, key)
 	}
-	t := r.table(r.aggregate(s, m.key(), only, false), m)
+	t := r.table(r.aggregate(s, key, false), m)
 	r.seen.groups = sent{}.introduce(t.Groups, 0, t.Last)
 	return t
 }
@@ -224,21 +240,14 @@ func (r *Recorder) members(s span, m mode, group string) *members {
 	r.viewMu.Lock()
 	defer r.viewMu.Unlock()
 	defer debug.FreeOSMemory()
-	groupOf := m.key()
-	key := func(source string, d *history.Def) string {
-		if groupOf(source, d) != group {
-			return ""
-		}
-		return processKey(source, d)
-	}
-	first := r.aggregate(s, key, nil, true)
+	key := m.within(group)
+	first := r.aggregate(s, key, true)
 	delete(first.Groups, "")
-	only := first.Best(mostMembers)
-	a := r.aggregate(s, key, only, false)
+	r.seen.wantMembers = first.Best(mostMembers)
+	a := r.aggregate(s, only(r.seen.wantMembers, key), false)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t := memberTable(a, len(first.Groups), r.alive())
-	r.seen.wantMembers = maps.Clone(only)
 	r.seen.members = sent{}.introduce(t.Processes, 0, t.Last)
 	return t
 }
@@ -252,9 +261,9 @@ func (r *Recorder) alive() map[string]bool {
 	return keys
 }
 
-func (r *Recorder) aggregate(s span, key history.KeyFunc, only map[string]bool, scoresOnly bool) *history.Aggregate {
+func (r *Recorder) aggregate(s span, key history.KeyFunc, scoresOnly bool) *history.Aggregate {
 	a := history.NewAggregate(s.from, s.step, s.steps, key)
-	a.Only, a.ScoresOnly = only, scoresOnly
+	a.ScoresOnly = scoresOnly
 	a.Read(r.store)
 	return a
 }
@@ -306,12 +315,7 @@ type table struct {
 func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 	b := newBalance(a, m)
 	r.mu.Lock()
-	for _, g := range a.Groups {
-		x := newRow(a, g)
-		if g.Def.Owner == process.OwnerVM { // there are several if WSL was restarted
-			b.vm.add(&x.Values)
-			continue
-		}
+	b.fill(func(x *row, g *history.Group) {
 		switch owner, about := r.names.owner(g.Source, g.Def); m {
 		case byProgram:
 			x.Name, x.About = g.Def.Program, side(g.Source)
@@ -320,8 +324,7 @@ func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 		default:
 			x.Name, x.About = owner, about
 		}
-		b.add(x)
-	}
+	})
 	netFull := r.settings.NetMbps * 1000
 	r.mu.Unlock()
 
@@ -371,29 +374,16 @@ type members struct {
 // and they keep their row even if they do nothing.
 func memberTable(a *history.Aggregate, total int, alive map[string]bool) *members {
 	t := &members{From: a.From, Step: a.Step, Steps: a.N, Last: a.Last, Total: total, Processes: []*row{}}
-	for _, g := range a.Groups {
-		x := newRow(a, g)
+	b := newBalance(a, byProcess)
+	b.fill(func(x *row, g *history.Group) {
 		x.Live = alive[g.Key]
 		x.Name, x.About = g.Def.Program, g.Def.Name
 		x.particulars = &particulars{g.Def.PID, g.Def.Start, g.Def.Cmd, g.Def.Cwd, g.Def.Chain}
-		x.Values.limit(a)
-		if x.Live || x.Values.noticeable() {
-			t.Processes = append(t.Processes, x)
-		}
-	}
+		t.Processes = append(t.Processes, x)
+	})
+	b.settle()
+	t.Processes = slices.DeleteFunc(t.Processes, func(x *row) bool { return !x.Live && !x.Values.noticeable() })
 	return t
-}
-
-// limit keeps a process from having done more than the whole PC, which would
-// happen when it reads from a cache rather than from the disk.
-func (f *figures) limit(a *history.Aggregate) {
-	for i, ms := range a.Length[history.Windows] {
-		for m := range history.Metric(history.NumScored) {
-			if f[m] != nil && ms > 0 {
-				f[m][i] = min(f[m][i], convert(m, a.Win[m][i], ms, a.Threads))
-			}
-		}
-	}
 }
 
 // series is what goes to the window for each step: a whole number, or -1 where
