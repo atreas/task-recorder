@@ -18,7 +18,8 @@ Add-LocalGroupMember -SID S-1-5-32-545 -Member ordinary # Users
 
 # The new process gets the variables of this one, so it has to find its own
 # folders. The modules of PowerShell 7 are not for Windows PowerShell.
-$command = @"
+$script = Join-Path $env:RUNNER_TEMP 'as-user.ps1'
+@"
 `$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
 `$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
 `$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
@@ -26,11 +27,11 @@ $command = @"
 `$env:PSModulePath = "`$PSHOME\Modules"
 New-Item `$env:TEMP -ItemType Directory -Force | Out-Null
 & '$PSScriptRoot\test.ps1' -Published '$Published'
-"@
+"@ | Set-Content $script
 $output = Join-Path $env:RUNNER_TEMP 'as-user'
 $start = @{
     FilePath               = 'powershell.exe'
-    ArgumentList           = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)))"
+    ArgumentList           = "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
     Credential             = New-Object pscredential ordinary, $password
     LoadUserProfile        = $true
     WorkingDirectory       = $env:SystemRoot
