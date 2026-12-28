@@ -85,7 +85,7 @@ param([string]$Startup, [string]$Updates) # ValidateSet would fail in iex
         $null = $process.Handle # without it, there is no exit code
         $process.WaitForExit()
         if ($process.ExitCode -eq 7) {
-            throw 'The running Task Recorder did not end. Right-click its four bars in the notification area, choose "Quit and stop recording", and try again.'
+            throw 'The running Task Recorder did not end. Right-click its five bars in the notification area, choose "Quit and stop recording", and try again.'
         }
         if ($process.ExitCode -eq 100) {
             throw "The new version did not start, so the one before is back. The last lines of $env:LOCALAPPDATA\TaskRecorder\recorder.log may say why."
@@ -117,7 +117,7 @@ param([string]$Startup, [string]$Updates) # ValidateSet would fail in iex
 
 Task Recorder $($installed.DisplayVersion) is installed and recording.
 
-  Open it       Click the four small bars in the notification area. Windows may
+  Open it       Click the five small bars in the notification area. Windows may
                 hide them behind the arrow. Or use the Start menu.
   With Windows  $(if ($starts) { 'It starts when you sign in.' } else { 'It does not start by itself.' }) "Alerts and settings" changes that.
   Updates       $(if ($updates) { 'It installs them by itself.' } else { 'It does not install them by itself.' }) The same place changes that.

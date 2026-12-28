@@ -49,6 +49,8 @@ flowchart TB
 
 **CPU like Task Manager.** Windows counts CPU *time*, but Task Manager shows CPU *work*, which is higher when the processor runs above its rated speed. The recorder converts all times, those from Linux too, so that the figures can be compared.
 
+**The GPU like Task Manager.** A GPU has engines that work side by side, for 3D or for video. A process uses as much of it as of the engine that it uses most, and the GPU is as busy as its busiest engine; that is [how Task Manager counts](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/). The users can therefore have more than 100% together, so here nobody is scaled down. Windows has a counter for each process and engine. Programs inside WSL are among them, but all under the process number 0, so WSL gets them as one sum. See [gpu.go](../internal/winsample/gpu.go).
+
 **Two clocks.** The clock of the VM drifts away from that of Windows, above all after sleep. The agent sends its own time, and the recorder looks at how much later each message arrives. A delay can only make that gap look larger, so the smallest gap of the last 30 messages is taken for the real one.
 
 **WSL has to be able to go to sleep.** WSL [follows the programs on the Windows side](https://github.com/microsoft/WSL/blob/master/src/windows/service/exe/Lifetime.cpp) that hold on to a distro, and shuts it down some seconds after the last one, whatever still runs inside. The recorder is such a program because of its agent. Without a rule of its own, a monitor would keep the VM and its gigabytes alive forever. So the recorder counts who else holds on to the distro, and calls the agent back when there has been nobody for two minutes. See `idle` in [distro.go](../internal/recorder/distro.go).

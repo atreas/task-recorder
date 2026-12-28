@@ -1,4 +1,4 @@
-// Package tray shows the load of the PC as four live bars in the notification
+// Package tray shows the load of the PC as five live bars in the notification
 // area of the taskbar.
 package tray
 
@@ -8,11 +8,13 @@ import (
 	"image/color"
 )
 
-// Levels are the loads of CPU, memory, disk and network, from 0 to 1.
-type Levels [4]float64
+// Levels are the loads of CPU, memory, disk, network and GPU, from 0 to 1.
+type Levels [5]float64
 
-// The colors of the four, the same as in the window.
-var hues = [len(Levels{})]color.NRGBA{{0x02, 0x80, 0xf7, 255}, {0xc1, 0x4a, 0xbb, 255}, {0x1b, 0xb6, 0x85, 255}, {0xf0, 0x72, 0x0a, 255}}
+// The colors of the five, the same as in the window.
+var hues = [len(Levels{})]color.NRGBA{
+	{0x02, 0x80, 0xf7, 255}, {0xc1, 0x4a, 0xbb, 255}, {0x1b, 0xb6, 0x85, 255}, {0xf0, 0x72, 0x0a, 255}, {0xe3, 0xcf, 0x2b, 255},
+}
 
 // track is the unfilled part of a bar. It shows on light and dark taskbars.
 var track = color.NRGBA{0x80, 0x88, 0x90, 0x48}
@@ -29,7 +31,7 @@ func (l Levels) heights(size int) (h [len(Levels{})]int) {
 	return h
 }
 
-// draw paints a square icon of four bars.
+// draw paints a square icon of five bars.
 func draw(size int, heights [len(Levels{})]int) *image.NRGBA {
 	m := image.NewNRGBA(image.Rect(0, 0, size, size))
 	n := len(heights)

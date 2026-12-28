@@ -71,7 +71,9 @@ func (x measured) balance() (b *balance, rows []*row) {
 	a := history.NewAggregate(0, 1000, 1, ownerKey)
 	a.Length[history.Windows], a.Threads = []float64{1000}, 10
 	a.Win[x.metric][0] = amount(x.metric, x.total)
-	if x.guest >= 0 {
+	if x.metric == history.GPU {
+		a.GPULength[0] = 1000
+	} else if x.guest >= 0 {
 		a.VMLength[0], a.VM[vmTotals[x.metric]][0] = 1000, amount(x.metric, x.guest)
 	}
 	b = newBalance(a, "")
@@ -120,6 +122,8 @@ func TestBalance(t *testing.T) {
 			rows{wsl: 225, "x|winrest": 700}},
 		"network inside the PC": {measured{history.Net, 100, 0, 9000, 0, 9000},
 			rows{wsl: 75}},
+		"GPU": {measured{history.GPU, 5000, 2000, -1, 1000, 0},
+			rows{"x|wslgpu": 2000, win: 750, "x|winrest": 2000}},
 	} {
 		b, all := c.balance()
 		got := rows{}
@@ -141,6 +145,36 @@ func TestBalance(t *testing.T) {
 		if math.Abs(sum-c.total) > 1 || math.Abs(sides-c.total) > 1 {
 			t.Errorf("%s: the rows add up to %.0f and the sides to %.0f, want %.0f", name, sum, sides, c.total)
 		}
+	}
+}
+
+// The engines of a GPU work side by side, so its users can have more than all
+// of it. Still none of them has more than that.
+func TestUsersOfTheGPUAreNotScaledDown(t *testing.T) {
+	b, rows := measured{history.GPU, 5000, 1000, -1, 8000, 0}.balance()
+	var got []float64
+	for _, x := range rows {
+		got = append(got, x.Values[history.GPU][0])
+	}
+	slices.Sort(got)
+	if want := []float64{1000, 2000, 5000}; !slices.Equal(got, want) { // WSL, 1/4 of 8000, and 3/4 cut off at the total
+		t.Errorf("rows %v, want %v", got, want)
+	}
+	if win, wsl := b.win.used[history.GPU][0], b.wsl.used[history.GPU][0]; win != 4000 || wsl != 1000 {
+		t.Errorf("Windows %.0f, WSL %.0f", win, wsl)
+	}
+}
+
+// Before version 1.2 nothing about the GPU was recorded, and some PCs have none.
+func TestAnUnknownGPUIsNotAnIdleOne(t *testing.T) {
+	r, pc := newTest(t)
+	r.Step(boot)
+	r.Step(boot.Add(seconds(1)))
+	pc.gpu = history.GPULoad{Known: true, Used: 250_000}
+	r.Step(boot.Add(seconds(2)))
+	b, err := json.Marshal(r.view(span{boot.UnixMilli(), 1000, 2}, "").Win[history.GPU])
+	if err != nil || string(b) != "[-1,2500]" {
+		t.Errorf("%s, %v", b, err)
 	}
 }
 

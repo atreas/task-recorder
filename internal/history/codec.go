@@ -10,6 +10,7 @@ import (
 const (
 	recDef  = 'D'
 	recTick = 'T'
+	recGPU  = 'G' // belongs to the tick behind it; versions before 1.2 skip it
 )
 
 const maxRecord = 16 << 20 // anything longer is damage
@@ -85,8 +86,28 @@ func (w *writer) define(index int, d *Def) {
 	w.put()
 }
 
+// gpu writes the GPU's part of t. It has a record of its own, because few
+// processes use the GPU, and so that older versions can read the rest.
+func (w *writer) gpu(t *Tick) {
+	w.rec.buf = append(w.rec.buf[:0], recGPU)
+	w.rec.uint(t.GPU.Used)
+	w.rec.uint(t.GPU.Peak)
+	last := 0
+	for i := range t.Entries { // up to the end of the record
+		if e := &t.Entries[i]; e.GPU != 0 {
+			w.rec.uint(uint64(e.Index - last))
+			w.rec.uint(e.GPU)
+			last = e.Index
+		}
+	}
+	w.put()
+}
+
 // tick writes t, whose entries must be sorted by index.
 func (w *writer) tick(t *Tick) {
+	if t.GPU.Known {
+		w.gpu(t)
+	}
 	w.rec.buf = append(w.rec.buf[:0], recTick)
 	w.rec.uint(uint64(max(0, t.End-w.lastEnd)))
 	w.lastEnd = max(w.lastEnd, t.End)
@@ -132,6 +153,7 @@ func readSegment(r io.Reader, onDef func(int, *Def), onTick func(*Tick)) {
 	br := bufio.NewReaderSize(r, 128<<10)
 	var buf []byte
 	var t Tick
+	var gpu gpuPart
 	for {
 		n, err := binary.ReadUvarint(br)
 		if err != nil || n > maxRecord {
@@ -155,10 +177,15 @@ func readSegment(r io.Reader, onDef func(int, *Def), onTick func(*Tick)) {
 				return
 			}
 			onDef(index, def)
+		case recGPU:
+			if d.gpu(&gpu); d.bad {
+				return
+			}
 		case recTick:
 			if d.tick(&t); d.bad {
 				return
 			}
+			gpu.moveTo(&t)
 			onTick(&t)
 		}
 	}
@@ -174,6 +201,37 @@ func (d *decoder) def() (int, *Def) {
 		x.StartID = d.uint()
 	}
 	return index, x
+}
+
+// gpuPart is what a GPU record says about the tick behind it.
+type gpuPart struct {
+	load GPULoad
+	used []Entry // with nothing but Index and GPU
+}
+
+func (d *decoder) gpu(g *gpuPart) {
+	g.load = GPULoad{Known: true, Used: d.uint(), Peak: d.uint()}
+	g.used = g.used[:0]
+	index := 0
+	for len(d.buf) > 0 {
+		index += int(d.uint())
+		g.used = append(g.used, Entry{Index: index, GPU: d.uint()})
+	}
+}
+
+// moveTo completes a tick. Both lists are sorted by index.
+func (g *gpuPart) moveTo(t *Tick) {
+	t.GPU = g.load
+	i := 0
+	for _, u := range g.used {
+		for i < len(t.Entries) && t.Entries[i].Index < u.Index {
+			i++
+		}
+		if i < len(t.Entries) && t.Entries[i].Index == u.Index {
+			t.Entries[i].GPU = u.GPU
+		}
+	}
+	g.load, g.used = GPULoad{}, g.used[:0]
 }
 
 // tick reads into t, whose End still holds the previous tick's.

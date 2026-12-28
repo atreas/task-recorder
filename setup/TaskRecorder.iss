@@ -76,7 +76,7 @@ WizardSelectTasks={#Name} {#Version}
 SelectTasksDesc=See what uses your PC, now and up to seven days ago.
 SelectTasksLabel2=Recording starts right away, and everything it records stays on this PC. It is installed for you only and needs no administrator rights.
 FinishedHeadingLabel=Your PC is being recorded
-FinishedLabel=Four small bars in the notification area show CPU, memory, disk and network. Click them to open the window.%n%nWindows may hide them behind the ^ arrow at first. Drag them onto the taskbar to keep them in sight.
+FinishedLabel=Five small bars in the notification area show CPU, memory, disk, network and GPU. Click them to open the window.%n%nWindows may hide them behind the ^ arrow at first. Drag them onto the taskbar to keep them in sight.
 
 [Tasks]
 Name: startup; Description: "Start recording when I sign in to Windows"; Check: ShouldStartAtSignIn
@@ -115,7 +115,7 @@ Filename: "{app}\{#Window}"; Description: "Open {#Name}"; Flags: postinstall now
 [Code]
 const
   WM_CLOSE = $0010;
-  StillRunning = '{#Name} is still running. Please right-click its four bars in the notification area, choose "Quit and stop recording", and try again.';
+  StillRunning = '{#Name} is still running. Please right-click its five bars in the notification area, choose "Quit and stop recording", and try again.';
 
 { True for a first installation. An update leaves it as it is now. }
 function ShouldStartAtSignIn: Boolean;

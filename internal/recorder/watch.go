@@ -47,9 +47,19 @@ func (r *Recorder) top(value func(*process.Proc) uint64) culprit {
 	}
 }
 
+// topGPU finds out who uses the GPU most. Of WSL only the sum is known, which is
+// a row of its own in the table.
+func (r *Recorder) topGPU() (key, name string) {
+	if r.vmUp && r.windows.OtherGPU > r.windows.GPU.Used/2 {
+		return madeUp + "wslgpu", "WSL"
+	}
+	return r.top(byGPU)()
+}
+
 func byCPU(p *process.Proc) uint64  { return p.Now.CPU }
 func byDisk(p *process.Proc) uint64 { return p.Now.Disk }
 func byNet(p *process.Proc) uint64  { return p.Now.Net }
+func byGPU(p *process.Proc) uint64  { return p.Now.GPU }
 func byMem(p *process.Proc) uint64  { return p.Mem }
 func bySwap(p *process.Proc) uint64 { return p.Swap }
 
@@ -70,6 +80,7 @@ func (r *Recorder) watchWindows(now time.Time) {
 	r.events.feed(busyCPU, at, length, l.cpu*100, r.top(byCPU))
 	r.events.feed(busyDisk, at, length, l.diskMB, r.top(byDisk))
 	r.events.feed(busyNet, at, length, l.netMb, r.top(byNet))
+	r.events.feed(busyGPU, at, length, l.gpu*100, r.topGPU)
 	if d := r.reporter(); d != nil && d.last != 0 {
 		r.events.feed(vmStalled, at, length, now.Sub(d.heard).Seconds(), r.top(insideWSL(byCPU)))
 	} else {

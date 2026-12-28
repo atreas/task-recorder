@@ -18,6 +18,7 @@ import (
 //   - Each side has an account. What its processes do not explain becomes a row
 //     of its own, and if they claim more than the side used, all of them are
 //     scaled down.
+//   - The GPU is different; see settleGPU.
 //
 // For that it always needs all processes, whichever of them get a row. Then an
 // app shows the same numbers as the list of its processes.
@@ -29,7 +30,7 @@ type balance struct {
 	cached   values // memory that the virtual machine holds without using it
 	traced   bool   // whether network traffic is known for any Windows app
 
-	cache, blind *row // both are part of WSL
+	cache, blind, gpu *row // all are part of WSL
 }
 
 // account is what one side used.
@@ -39,6 +40,9 @@ type account struct {
 	rows    []*row
 	rest    *row // one of them, for what no other explains
 }
+
+// madeUp is how the keys of rows start that do not stand for processes.
+const madeUp = "x|"
 
 // restKey is the key for all processes of a source that get no row of their own.
 func restKey(source string) string { return "x|rest" + keySeparator + source }
@@ -50,7 +54,7 @@ func newBalance(a *history.Aggregate, m mode) *balance {
 		b.length = make([]float64, n)
 	}
 	extra := func(key, name, side, about, note string) *row {
-		return &row{Key: "x|" + key, identity: &identity{Name: name, About: about, Side: side, Note: note}, Values: newFigures(n)}
+		return &row{Key: madeUp + key, identity: &identity{Name: name, About: about, Side: side, Note: note}, Values: newFigures(n)}
 	}
 	wsl := extra("wslrest", "Linux kernel and short commands", sideWSL, "WSL",
 		"Work inside WSL that no single process accounts for: swapping, disk and network handling, shared memory, and commands that start and finish between two samples.")
@@ -58,6 +62,8 @@ func newBalance(a *history.Aggregate, m mode) *balance {
 		"Memory the WSL virtual machine holds but its programs are not using: cached files, and memory freed by programs that ended. Programs inside WSL can use it at once, but Windows does not get it back.")
 	b.blind = extra("wslblind", "WSL, no details", sideWSL, "WSL",
 		"WSL was running but nothing inside it was reporting at this moment. It may have been starting, stopping, or too overloaded to answer.")
+	b.gpu = extra("wslgpu", "GPU work in WSL", sideWSL, "WSL",
+		"All that programs in WSL do with the GPU. Windows lists each of them, but not by name.")
 	win := extra("winrest", "Windows kernel and shared memory", sideWindows, "Windows",
 		"Drivers, the Windows file cache, memory that several programs share, and programs that start and finish between two samples.")
 	if m == byProcess { // only the largest have a row of their own
@@ -107,21 +113,23 @@ func (b *balance) settle() []*row {
 		if ms == 0 {
 			continue
 		}
-		for m := range history.Metric(history.NumScored) {
+		for m := range history.Metric(len(vmTotals)) {
 			b.settleStep(m, i)
 		}
+		b.settleGPU(i)
 	}
 	if !b.traced {
 		b.win.rest.Note += " All Windows network traffic is here too, because Windows only reveals it per program to an administrator."
 	}
-	rows := slices.Concat(b.wsl.rows, b.win.rows, []*row{b.cache, b.blind})
+	rows := slices.Concat(b.wsl.rows, b.win.rows, []*row{b.cache, b.blind, b.gpu})
 	rows = slices.DeleteFunc(rows, func(x *row) bool { return !x.Values.noticeable() })
 	slices.SortFunc(rows, byKey)
 	return rows
 }
 
-// The totals of the virtual machine that match the metrics.
-var vmTotals = [history.NumScored]int{history.VMCPU, history.VMMem, history.VMDisk, history.VMNet}
+// The totals of the virtual machine that match the metrics. It does not know
+// about the GPU.
+var vmTotals = [...]int{history.VMCPU, history.VMMem, history.VMDisk, history.VMNet}
 
 func (b *balance) settleStep(m history.Metric, i int) {
 	a := b.a
@@ -149,6 +157,23 @@ func (b *balance) settleStep(m history.Metric, i int) {
 	}
 	b.wsl.settle(m, i, used, rest)
 	b.win.settle(m, i, left, b.win.rest)
+}
+
+// settleGPU does the same for the GPU. Its engines work side by side: one
+// program can keep the 3D engine busy, and another one the video decoder. The
+// GPU is as busy as its busiest engine, so together its users can have more
+// than that, and nobody is scaled down.
+func (b *balance) settleGPU(i int) {
+	const m = history.GPU
+	total := convert(m, b.a.Win[m][i], b.a.GPULength[i], 0)
+	wsl := min(total, b.vm[m][i])
+	b.wsl.used[m][i], b.win.used[m][i], b.gpu.Values[m][i] = wsl, total-wsl, wsl
+	b.win.rest.Values[m][i] += max(0, total-wsl-b.win.claimed[m][i])
+	for _, x := range b.win.rows {
+		if v := x.Values[m]; v != nil {
+			v[i] = min(v[i], total)
+		}
+	}
 }
 
 // settle sets what the side used in a step. What the rows do not explain is

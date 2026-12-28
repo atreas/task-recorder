@@ -79,7 +79,7 @@
         <ControlTemplate TargetType="ToggleButton">
           <Border
             x:Name="face"
-            Padding="7,5,7,6"
+            Padding="{TemplateBinding Padding}"
             Background="Transparent"
             BorderBrush="{x:Static t:Palette.Edge}"
             BorderThickness="1"

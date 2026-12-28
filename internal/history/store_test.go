@@ -62,6 +62,7 @@ func (m *machine) step(now int64) (changed, gone []*Tracked) {
 		}
 		if m.r.IntN(3) == 0 {
 			p.PendCPU, p.PendDisk, p.PendNet = uint64(m.r.IntN(2_000_000)), uint64(m.r.IntN(5_000_000)), uint64(m.r.IntN(900_000))
+			p.PendGPU = uint64(max(0, m.r.IntN(4_000_000)-2_000_000)) // most programs do not use it
 		}
 		if m.r.IntN(10) == 0 {
 			p.Mem = m.memory()
@@ -71,10 +72,10 @@ func (m *machine) step(now int64) (changed, gone []*Tracked) {
 			sum = &[NumMetrics]float64{}
 			m.truth[p.Owner] = sum
 		}
-		for i, x := range [...]uint64{CPU: p.PendCPU, Mem: p.Mem * tickLength, Disk: p.PendDisk, Net: p.PendNet, Count: tickLength} {
+		for i, x := range [...]uint64{CPU: p.PendCPU, Mem: p.Mem * tickLength, Disk: p.PendDisk, Net: p.PendNet, GPU: p.PendGPU, Count: tickLength} {
 			sum[i] += float64(x)
 		}
-		if p.PendCPU|p.PendDisk|p.PendNet != 0 || p.Mem != p.sentMem {
+		if p.PendCPU|p.PendDisk|p.PendNet|p.PendGPU != 0 || p.Mem != p.sentMem {
 			changed = append(changed, p)
 		}
 	}
@@ -85,7 +86,7 @@ func (m *machine) record(s *Store, start int64, ticks int) {
 	for i := range ticks {
 		now := start + int64(i+1)*tickLength
 		changed, gone := m.step(now)
-		s.Append(Windows, &Tick{End: now, Length: tickLength, Totals: []uint64{5_000_000, 9 << 20, 1000, 2000, 64 << 20, 32, 0}}, changed, gone, m.all)
+		s.Append(Windows, &Tick{End: now, Length: tickLength, Totals: []uint64{5_000_000, 9 << 20, 1000, 2000, 64 << 20, 32, 0}, GPU: GPULoad{Known: true, Used: 700_000}}, changed, gone, m.all)
 	}
 }
 
@@ -98,7 +99,7 @@ func (m *machine) check(t *testing.T, s *Store, from, step int64, n int, toleran
 		if g == nil {
 			t.Fatalf("%s is missing", owner)
 		}
-		for _, metric := range []Metric{CPU, Mem, Disk, Net, Count} {
+		for _, metric := range []Metric{CPU, Mem, Disk, Net, GPU, Count} {
 			sum := 0.0
 			for _, x := range g.Values[metric] {
 				sum += float64(x)
@@ -108,13 +109,17 @@ func (m *machine) check(t *testing.T, s *Store, from, step int64, n int, toleran
 			}
 		}
 	}
-	var cpu, length float64
+	var cpu, gpu, length float64
 	for i := range n {
 		cpu += a.Win[CPU][i]
+		gpu += a.Win[GPU][i]
+		if a.GPULength[i] != a.Length[Windows][i] {
+			t.Errorf("step %d: the GPU is known for %.0f of %.0f ms", i, a.GPULength[i], a.Length[Windows][i])
+		}
 		length += a.Length[Windows][i]
 	}
-	if length == 0 || math.Abs(cpu/length-2500) > 1 {
-		t.Errorf("machine total at step %d: %.2f", step, cpu/length)
+	if length == 0 || math.Abs(cpu/length-2500) > 1 || math.Abs(gpu/length-350) > 1 {
+		t.Errorf("machine total at step %d: CPU %.2f, GPU %.2f", step, cpu/length, gpu/length)
 	}
 }
 
@@ -414,7 +419,8 @@ func TestTotalsSurviveRollup(t *testing.T) {
 			busy, swap = 8000, 300
 		}
 		end := start + int64(i+1)*tickLength
-		s.Append(Windows, &Tick{End: end, Length: tickLength, Totals: []uint64{1000, 5000, 3_000_000, 0, 64 << 20, 32, busy}}, nil, nil, nobody)
+		gpu := GPULoad{Known: i < 60, Used: 100 * busy} // no more counters after two minutes
+		s.Append(Windows, &Tick{End: end, Length: tickLength, Totals: []uint64{1000, 5000, 3_000_000, 0, 64 << 20, 32, busy}, GPU: gpu}, nil, nil, nobody)
 		vm := &Tick{End: end, Length: tickLength}
 		if i%2 == 0 { // for the other half another distro reports
 			vm.Totals = []uint64{7000, 4096, 0, 0, 8192, 32, swap, 1024, 0}
@@ -429,9 +435,16 @@ func TestTotalsSurviveRollup(t *testing.T) {
 			if i == 0 {
 				busy, swap = 2000, 100
 			}
+			gpu, known := busy*100/2, float64(minute) // µs/s
+			if i == 2 {
+				gpu, known = 0, 0
+			}
 			for what, c := range map[string][2]float64{
 				"disk busy":     {a.Busy[i] / a.Length[Windows][i], busy},
 				"disk peak":     {a.WinPeak[Disk][i], 1_500_000},
+				"GPU":           {a.Win[GPU][i] / 60, gpu},
+				"GPU peak":      {a.WinPeak[GPU][i], gpu},
+				"GPU is known":  {a.GPULength[i], known},
 				"memory":        {a.Win[Mem][i] / a.Length[Windows][i], 5000},
 				"WSL CPU":       {a.VM[VMCPU][i], 15 * 7000},
 				"WSL swap":      {a.VM[VMSwap][i] / a.VMLength[i], swap},
@@ -451,15 +464,16 @@ func TestTotalsSurviveRollup(t *testing.T) {
 func TestRecordsRoundTrip(t *testing.T) {
 	def := &Def{PID: 7, PPID: 1, Start: 1_700_000_000_000, StartID: 1<<63 | 99, Name: "node", Program: "Node: vite", Cmd: "node vite.js — dev", Cwd: "/home/demo",
 		Owner: "p:shop", OwnerName: "shop", Chain: "bash › npm", Exe: "/usr/bin/node"}
-	tick := &Tick{End: 1_700_000_060_000, Length: 60_000, Totals: []uint64{1, 0, 1 << 50}, Entries: []Entry{{Index: 1, CPU: 5}, {Index: 900, Mem: 4096, Net: 1}},
-		Gone: []int{3}, Short: []Ran{{Index: 1, Length: 1500}, {Index: 900}}}
+	tick := &Tick{End: 1_700_000_060_000, Length: 60_000, Totals: []uint64{1, 0, 1 << 50}, GPU: GPULoad{Known: true, Used: 9, Peak: 8},
+		Entries: []Entry{{Index: 1, CPU: 5}, {Index: 4, CPU: 1, GPU: 3}, {Index: 900, Mem: 4096, Net: 1, GPU: 1 << 40}},
+		Gone:    []int{3}, Short: []Ran{{Index: 1, Length: 1500}, {Index: 900}}}
 	var file bytes.Buffer
 	w := newWriter(&file)
 	w.define(5, def)
 	w.tick(tick)
 	w.rec.buf = append(w.rec.buf[:0], 'Z') // a kind that this version does not know
 	w.put()
-	w.tick(&Tick{End: tick.End + 1})
+	w.tick(&Tick{End: tick.End + 1, Entries: []Entry{{Index: 4, CPU: 1}}}) // the GPU was not measured
 	if err := w.flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -472,6 +486,9 @@ func TestRecordsRoundTrip(t *testing.T) {
 		if ticks++; ticks == 1 && !reflect.DeepEqual(got, tick) {
 			t.Errorf("%+v\nwant %+v", got, tick)
 		}
+		if ticks == 2 && (got.GPU != GPULoad{} || got.Entries[0].GPU != 0) {
+			t.Errorf("this tick has the GPU of the one before: %+v", got)
+		}
 	})
 	if ticks != 2 {
 		t.Errorf("%d ticks, want 2", ticks)
@@ -482,6 +499,25 @@ func TestRecordsRoundTrip(t *testing.T) {
 	old := decoder{buf: w.rec.buf[1 : len(w.rec.buf)-1]}
 	if _, got := old.def(); old.bad || got.PID != 7 || got.Exe != "x" {
 		t.Errorf("an old definition: %+v, bad %v", got, old.bad)
+	}
+}
+
+// A version that knows nothing about the GPU finds everything else where it has
+// always been: that part is in a record of its own.
+func TestOlderVersionsCanReadTheRest(t *testing.T) {
+	records := func(gpu GPULoad, used uint64) []byte {
+		var file bytes.Buffer
+		w := newWriter(&file)
+		w.tick(&Tick{End: 5000, Length: 2000, Totals: []uint64{1, 2}, GPU: gpu, Entries: []Entry{{Index: 3, CPU: 5, GPU: used}}})
+		if err := w.flush(); err != nil {
+			t.Fatal(err)
+		}
+		return file.Bytes()
+	}
+	with, without := records(GPULoad{Known: true, Used: 7}, 6), records(GPULoad{}, 0)
+	size := int(with[0])
+	if with[1] != recGPU || !bytes.Equal(with[1+size:], without) {
+		t.Errorf("% x\nshould be a GPU record, and then % x", with, without)
 	}
 }
 
@@ -508,7 +544,7 @@ func FuzzReadSegment(f *testing.F) {
 	var good bytes.Buffer
 	w := newWriter(&good)
 	w.define(1, &Def{PID: 7, Name: "a", Owner: "n:a"})
-	w.tick(&Tick{End: 90_000, Length: 2000, Totals: []uint64{1, 2, 3, 4, 5, 6, 7}, Entries: []Entry{{Index: 1, CPU: 5, Mem: 4096}}})
+	w.tick(&Tick{End: 90_000, Length: 2000, Totals: []uint64{1, 2, 3, 4, 5, 6, 7}, GPU: GPULoad{Known: true, Used: 5}, Entries: []Entry{{Index: 1, CPU: 5, Mem: 4096, GPU: 5}}})
 	w.tick(&Tick{End: 190_000, Length: 2000, Totals: []uint64{1, 2, 3, 4, 5, 6, 7}, Gone: []int{1}})
 	if err := w.flush(); err != nil {
 		f.Fatal(err)

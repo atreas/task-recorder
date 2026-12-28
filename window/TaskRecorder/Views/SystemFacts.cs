@@ -29,12 +29,14 @@ public sealed class SystemFacts(Scene scene)
                 Top(metric),
                 new Fact("100% means", Format.Amount(metric, table.NetworkFull)),
             ],
+            Metric.Gpu => [.. Sides(metric), Top(metric)],
             _ => throw new ArgumentOutOfRangeException(nameof(metric)),
         };
 
     private Fact[] Sides(Metric metric) => [new Fact("Windows", Amount(Group.Windows, metric)), new Fact("WSL", Amount(Group.Wsl, metric))];
 
-    private string Amount(string side, Metric metric) => known ? Format.Amount(metric, table.Total(side, metric, step)) : Highest.Unknown;
+    private string Amount(string side, Metric metric) =>
+        known && table.Measured(metric, step) ? Format.Amount(metric, table.Total(side, metric, step)) : Highest.Unknown;
 
     private Fact Top(Metric metric) => new("Highest", Highest.Of(scene.Subject, metric, scene.Moment.Table));
 
@@ -91,6 +93,20 @@ public sealed class SystemFacts(Scene scene)
         return disk.Busy < Hardly && disk.Read + disk.Written == 0
             ? "idle"
             : $"{Format.Amount(Metric.Cpu, disk.Busy)} busy, {Format.ReadAndWritten(disk.Read, disk.Written)}";
+    }
+
+    /// <summary>What there is to say about each graphics card.</summary>
+    public IEnumerable<Fact> Gpus()
+    {
+        const int Own = 1024; // MB; with less it shares the memory of the PC
+        foreach (Gpu gpu in scene.Now?.Machine?.Gpus ?? [])
+        {
+            yield return new Fact(gpu.Name, Format.Amount(Metric.Gpu, gpu.Busy) + " busy");
+            yield return new Fact(
+                "Its memory",
+                gpu.Installed >= Own ? Format.PartOf(gpu.Memory, gpu.Installed) : Format.Amount(Metric.Memory, gpu.Memory)
+            );
+        }
     }
 
     private IEnumerable<Fact> Adapters() =>

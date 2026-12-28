@@ -10,7 +10,7 @@
 - **Just start typing** to filter. The first match is selected as you type. The filter stays when you switch to programs or processes.
 - **Right-click** a row to stop it or to open the folder of its program, and a process to copy its command line.
 
-**On the right** is one graph with four lines: CPU, memory, disk and network. Click one of the four boxes above it to hide or show its line.
+**On the right** is one graph with five lines: CPU, memory, disk, network and GPU. Click one of the five boxes above it to hide or show its line.
 
 - **Nothing selected:** it shows the whole PC, with details below.
 - **An app selected:** it shows only that app, and its processes below. Click a process for its folder, command line, and what started it.
@@ -37,7 +37,7 @@ Choose a range from one minute to seven days, then click on the graph or drag al
 
 ![Dragging along the graph](images/look-back.gif)
 
-A long range has fewer points than seconds: one for every four minutes in 24 hours, and one for every half hour in seven days. **Highest** still finds the busiest moment of the whole PC, for CPU, disk and network. For an app it is the highest of these points, so a short spike looks smaller than it was. Choose a shorter range to see its real height.
+A long range has fewer points than seconds: one for every four minutes in 24 hours, and one for every half hour in seven days. **Highest** still finds the busiest moment of the whole PC, for CPU, disk, network and GPU. For an app it is the highest of these points, so a short spike looks smaller than it was. Choose a shorter range to see its real height.
 
 ### Events
 
@@ -50,6 +50,7 @@ Task Recorder notices by itself when something is out of the ordinary, and who d
 | CPU busy | above 85% for 7 seconds |
 | Disk busy | above 150 MB/s for 9 seconds |
 | Network busy | above 80% of the speed in the settings for 9 seconds |
+| GPU busy | above 85% for 7 seconds |
 | Memory grew | an owner grew within ten minutes by as much as the settings say |
 | WSL nearly full | above 92% of its memory for 3 seconds |
 | Heavy swapping | WSL moved more than 50 MB/s to or from its swap for 5 seconds |
@@ -96,7 +97,7 @@ If you have turned that off under **Alerts and settings**, or do not want to wai
 
 With the portable zip:
 
-1. Right-click the four bars in the notification area and choose **Quit and stop recording**.
+1. Right-click the five bars in the notification area and choose **Quit and stop recording**.
 2. Replace both programs with the new ones, in the same folder.
 3. Start `TaskRecorder.exe`.
 
@@ -107,7 +108,7 @@ Use **Settings > Apps** in Windows. It asks whether to delete the history and yo
 With the portable zip:
 
 1. Turn off **Start recording when I sign in to Windows**.
-2. Right-click the four bars in the notification area and choose **Quit and stop recording**.
+2. Right-click the five bars in the notification area and choose **Quit and stop recording**.
 3. Delete the two programs, and the folder `%LOCALAPPDATA%\TaskRecorder` with the history.
 
 Nothing else stays behind, neither in Windows nor in WSL. Only the last demo may still be in the temporary folder of Windows.

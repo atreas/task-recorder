@@ -26,6 +26,7 @@ import (
 //	Memory   MB
 //	Disk     KB/s
 //	Network  kbit/s
+//	GPU      1/100 % of the whole GPU
 
 // convert turns an amount, or a level times ms, over ms of time into the unit
 // for the window.
@@ -43,6 +44,8 @@ func convert(m history.Metric, amount, ms float64, threads uint64) float64 {
 		return rate * 1000 / 1024
 	case history.Net:
 		return rate * 8
+	case history.GPU: // µs per ms
+		return rate * 10
 	}
 	return rate
 }
@@ -65,11 +68,11 @@ func (f *figures) add(o *figures) {
 
 // noticeable says whether anything in it would show up as more than zero.
 func (f *figures) noticeable() bool {
-	const leastCPU, least = 2, .5
+	const leastPercent, least = 2, .5
 	for m := range history.Metric(history.NumScored) {
 		limit := least
-		if m == history.CPU {
-			limit = leastCPU
+		if m == history.CPU || m == history.GPU {
+			limit = leastPercent
 		}
 		if slices.ContainsFunc(f[m], func(x float64) bool { return x >= limit }) {
 			return true
@@ -278,11 +281,11 @@ func newRow(a *history.Aggregate, g *history.Group) *row {
 	if g.Icon != nil {
 		r.Exe, r.Program = g.Icon.Exe, g.Icon.Program
 	}
-	length := a.Length[g.Source]
 	for m, amounts := range g.Values {
 		if amounts == nil {
 			continue
 		}
+		length := a.Covered(g.Source, history.Metric(m))
 		v := make(values, a.N)
 		for i, x := range amounts {
 			v[i] = convert(history.Metric(m), float64(x), length[i], a.Threads)
@@ -294,24 +297,27 @@ func newRow(a *history.Aggregate, g *history.Group) *row {
 
 // table is the answer for the whole PC. Win and WSL add up to it.
 type table struct {
-	From      int64     `json:"from"`
-	Step      int64     `json:"step"`
-	Steps     int       `json:"steps"`
-	Threads   uint64    `json:"threads"`
-	Memory    uint64    `json:"memory"`    // MB
-	WSLMemory uint64    `json:"wslMemory"` // MB
-	Last      int64     `json:"last"`
-	NetFull   int64     `json:"netFull"` // kbit/s that count as 100 %
-	Traced    bool      `json:"traced"`  // whether network by Windows app is known
-	WSL       [4]series `json:"wsl"`
-	Win       [4]series `json:"win"`
-	Peak      [4]series `json:"peak"` // the highest second in each step
-	Cache     series    `json:"cache"`
-	Swap      series    `json:"swap"`
-	Busy      series    `json:"busy"` // the busiest disk, 1/100 %
-	SwapTotal int64     `json:"swapTotal"`
-	Groups    []*row    `json:"groups"`
+	From      int64  `json:"from"`
+	Step      int64  `json:"step"`
+	Steps     int    `json:"steps"`
+	Threads   uint64 `json:"threads"`
+	Memory    uint64 `json:"memory"`    // MB
+	WSLMemory uint64 `json:"wslMemory"` // MB
+	Last      int64  `json:"last"`
+	NetFull   int64  `json:"netFull"` // kbit/s that count as 100 %
+	Traced    bool   `json:"traced"`  // whether network by Windows app is known
+	WSL       scored `json:"wsl"`
+	Win       scored `json:"win"`
+	Peak      scored `json:"peak"` // the highest second in each step
+	Cache     series `json:"cache"`
+	Swap      series `json:"swap"`
+	Busy      series `json:"busy"` // the busiest disk, 1/100 %
+	SwapTotal int64  `json:"swapTotal"`
+	Groups    []*row `json:"groups"`
 }
+
+// scored has a series for each metric that has a line in the graph.
+type scored [history.NumScored]series
 
 func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 	b := newBalance(a, m)
@@ -334,9 +340,13 @@ func (r *Recorder) table(a *history.Aggregate, m mode) *table {
 		Last: a.Last, NetFull: int64(netFull), Groups: b.settle(), Traced: b.traced, Cache: series{b.cached, b.length},
 	}
 	for m := range history.Metric(history.NumScored) {
-		t.WSL[m] = series{b.wsl.used[m], b.length}
-		t.Win[m] = series{b.win.used[m], b.length}
-		t.Peak[m] = series{peaks(a, m), b.length}
+		length := b.length
+		if m == history.GPU {
+			length = a.GPULength
+		}
+		t.WSL[m] = series{b.wsl.used[m], length}
+		t.Win[m] = series{b.win.used[m], length}
+		t.Peak[m] = series{peaks(a, m), length}
 	}
 	swap, total, busy := make(values, a.N), make(values, a.N), make(values, a.N)
 	for i := range a.N {

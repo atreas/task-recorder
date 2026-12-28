@@ -23,6 +23,7 @@ var (
 	pdhCollect    = pdh.NewProc("PdhCollectQueryData")
 	pdhValue      = pdh.NewProc("PdhGetFormattedCounterValue")
 	pdhValueArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
+	pdhRawArray   = pdh.NewProc("PdhGetRawCounterArrayW")
 
 	systemTimes      = winapi.Kernel32.NewProc("GetSystemTimes")
 	activeProcessors = winapi.Kernel32.NewProc("GetActiveProcessorCount")
@@ -39,6 +40,14 @@ const (
 
 type query uintptr
 type counter uintptr
+
+// openQuery returns 0 if Windows cannot.
+func openQuery() (q query) {
+	if r, _, _ := pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&q))); r != 0 {
+		return 0
+	}
+	return q
+}
 
 func (q query) add(path string) (c counter) {
 	if r, _, _ := pdhAdd.Call(uintptr(q), uintptr(unsafe.Pointer(winapi.UTF16(path))), 0, uintptr(unsafe.Pointer(&c))); r != 0 {
@@ -84,9 +93,8 @@ type cpuMeter struct {
 }
 
 func newCPUMeter() cpuMeter {
-	m := cpuMeter{factor: 1, baseMHz: baseClock()}
-	if r, _, _ := pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&m.query))); r != 0 {
-		m.query = 0
+	m := cpuMeter{factor: 1, baseMHz: baseClock(), query: openQuery()}
+	if m.query == 0 {
 		return m
 	}
 	m.utility, m.clockShare = m.query.add(counterUtility), m.query.add(counterClock)
@@ -177,24 +185,32 @@ func (m *cpuMeter) loads() (all float64, threads []int) {
 	return all, threads
 }
 
-// readUtility returns one item for each instance of the counter, or nil. Their
-// names lie behind them in the same buffer.
+// readUtility returns one item for each instance of the counter, or nil.
 func (m *cpuMeter) readUtility() []counterItem {
-	const largest = 1 << 20
+	return readItems[counterItem](&m.items, func(size, count *uint32, first unsafe.Pointer) uintptr {
+		r, _, _ := pdhValueArray.Call(uintptr(m.utility), formatDouble|formatUncapped, uintptr(unsafe.Pointer(size)), uintptr(unsafe.Pointer(count)), uintptr(first))
+		return r
+	})
+}
+
+// readItems calls a function that fills buf with items, and makes buf larger
+// if they do not fit. The names of the items lie behind them.
+func readItems[T any](buf *[]byte, call func(size, count *uint32, first unsafe.Pointer) uintptr) []T {
+	const largest = 16 << 20
 	for {
-		size, count := uint32(len(m.items)), uint32(0)
+		size, count := uint32(len(*buf)), uint32(0)
 		var first unsafe.Pointer
 		if size > 0 {
-			first = unsafe.Pointer(&m.items[0])
+			first = unsafe.Pointer(&(*buf)[0])
 		}
-		r, _, _ := pdhValueArray.Call(uintptr(m.utility), formatDouble|formatUncapped, uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&count)), uintptr(first))
+		r := call(&size, &count, first)
 		switch {
 		case r == 0 && first != nil:
-			return unsafe.Slice((*counterItem)(first), count)
+			return unsafe.Slice((*T)(first), count)
 		case uint32(r) != pdhMoreData || size == 0 || size > largest:
 			return nil
 		}
-		m.items = make([]byte, size)
+		*buf = make([]byte, size+size/4) // there may be more of them next time
 	}
 }
 

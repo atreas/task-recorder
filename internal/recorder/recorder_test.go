@@ -4,6 +4,7 @@ package recorder
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +63,8 @@ func TestNothingIsWrittenAfterClose(t *testing.T) {
 }
 
 func TestLevelsAndTip(t *testing.T) {
-	r, _ := newTest(t)
+	r, pc := newTest(t)
+	pc.gpu = history.GPULoad{Known: true, Used: 250_000}
 	var levels tray.Levels
 	var tip string
 	r.cfg.Show = func(l tray.Levels, s string) { levels, tip = l, s }
@@ -71,13 +73,32 @@ func TestLevelsAndTip(t *testing.T) {
 	d.say(boot.Add(seconds(1)), machine(2))
 	r.Step(boot)
 	r.Step(boot.Add(seconds(1)))
-	if want := (tray.Levels{.4, .5, .01, .08}); levels != want {
+	if want := (tray.Levels{.4, .5, .01, .08, .25}); levels != want {
 		t.Errorf("levels %v, want %v", levels, want)
 	}
-	for _, want := range []string{"CPU 40%", "Memory 8.0 of 16.0 GB", "Disk 1%, 1.0 MB/s", "Network 8%, 8.0 Mb/s", "WSL memory 6.0 of 16.0 GB"} {
+	for _, want := range []string{"CPU 40%", "Memory 8.0 of 16.0 GB", "Disk 1%, 1.0 MB/s", "Network 8%, 8.0 Mb/s", "GPU 25%", "WSL memory 6.0 of 16.0 GB"} {
 		if !strings.Contains(tip, want) {
 			t.Errorf("%q does not say %q", tip, want)
 		}
+	}
+}
+
+// Windows does not list the virtual machine as a user of the GPU.
+func TestWSLGetsTheGPUThatNobodyElseHas(t *testing.T) {
+	r, pc := newTest(t)
+	pc.gpu = history.GPULoad{Known: true, Used: 950_000}
+	pc.otherGPU = 900_000
+	pc.start(8, "vmmem", 1024)
+	for i := range 10 {
+		r.Step(boot.Add(seconds(i)))
+	}
+	v := r.view(span{boot.UnixMilli(), 1000, 9}, "")
+	if wsl, win := v.WSL[history.GPU].values[8], v.Win[history.GPU].values[8]; wsl != 9000 || win != 500 {
+		t.Errorf("WSL %.0f, Windows %.0f", wsl, win)
+	}
+	e := r.events.list[len(r.events.list)-1]
+	if e.Kind != busyGPU || e.Name != "WSL" || !slices.ContainsFunc(v.Groups, func(x *row) bool { return x.Key == e.Who }) {
+		t.Errorf("event %+v does not lead to a row", e)
 	}
 }
 

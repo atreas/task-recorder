@@ -12,13 +12,13 @@ Something made your PC crawl a minute ago, and by the time Task Manager is open 
 
 ![Dragging along the graph: ten minutes ago a build took the whole processor, half an hour ago a test run filled WSL's memory, and during a video call Windows Defender started a scan](docs/images/look-back.gif)
 
-Drag along the graph and the list goes with you. At any moment of the last seven days it shows what was using the CPU, the memory, the disk and the network right then. Click an app to see only that one, with each of its processes, their command lines, and what started them.
+Drag along the graph and the list goes with you. At any moment of the last seven days it shows what was using the CPU, the memory, the disk, the network and the GPU right then. Click an app to see only that one, with each of its processes, their command lines, and what started them.
 
 ## It marks the trouble and names the culprit
 
 ![Clicking the marker "CPU busy 100%" shows the build that did it, and clicking "WSL out of memory" shows the test run that had opened 64 copies of Chrome](docs/images/alerts.gif)
 
-You do not have to know when it was. Whenever the CPU, the disk or the network is kept busy, the memory of an app jumps up, or WSL runs short of memory, Task Recorder adds a marker that says who did it. One click takes you there.
+You do not have to know when it was. Whenever the CPU, the disk, the network or the GPU is kept busy, the memory of an app jumps up, or WSL runs short of memory, Task Recorder adds a marker that says who did it. One click takes you there.
 
 For memory it does not wait until you look. You get a Windows notification while there is still time to do something:
 
@@ -37,7 +37,7 @@ The guide has [everything that gets a marker](docs/guide.md#looking-back) and [t
 - **Opens up `vmmem`.** Processes inside WSL stand next to those of Windows, with their CPU, memory, disk and network.
 - **Says whose they are.** Processes are grouped by what started them: an app, a project folder, a Docker container, a Claude Code session with its title. "Node.js, 14 times" becomes three projects you know.
 - **Adds up.** What no process accounts for, such as the kernel, the file cache and memory that WSL holds without using it, has rows of its own instead of going missing.
-- **Shows the present too**, second by second: the whole PC, one app, one process, or each thread of the processor. Four small bars in the notification area show CPU, memory, disk and network all the time.
+- **Shows the present too**, second by second: the whole PC, one app, one process, or each thread of the processor. Five small bars in the notification area show CPU, memory, disk, network and GPU all the time.
 - **Can step in.** If you turn it on, it stops test browsers inside WSL when memory is almost gone, before Linux picks a victim itself.
 - **Stays out of the way.** With the window closed, everything together takes about 1% of one core and 70 MB of memory. [How it was measured](docs/performance.md).
 
@@ -65,7 +65,7 @@ Install https://github.com/atreas/task-recorder
 
 [AGENTS.md](AGENTS.md) tells it what to do.
 
-None of them needs administrator rights. Recording starts right away, and from then on whenever you sign in, unless you turn that off in the setup program or later under **Alerts and settings**. Click the four small bars in the notification area to open the window. Windows may hide them behind the **^** arrow; drag them onto the taskbar to keep them in sight.
+None of them needs administrator rights. Recording starts right away, and from then on whenever you sign in, unless you turn that off in the setup program or later under **Alerts and settings**. Click the five small bars in the notification area to open the window. Windows may hide them behind the **^** arrow; drag them onto the taskbar to keep them in sight.
 
 **Updates** install themselves: Task Recorder looks for a new version every six hours, and installs it without a window while its own is closed. Your history and settings stay. You can turn that off in the setup program or under **Alerts and settings**, and update by installing it again. To **remove** it, use **Settings > Apps** in Windows.
 
@@ -118,6 +118,7 @@ The recorder takes a sample every two seconds, or every second while the window 
 ## Limits
 
 - Network use per process is measured for TCP inside WSL, but not inside containers, which have a network of their own. For Windows apps it needs the administrator helper. The totals for the whole PC include everything either way.
+- What WSL does with the GPU is known only as a sum. Windows does not say which of its programs it is for.
 - A program that starts and ends between two samples is counted in the totals, but it has no name.
 - The history says which process used something, not why. It is not a profiler.
 - Stopping a program inside WSL needs a WSL kernel from version 5.3 on. If yours is older, `wsl --update` brings a new one.

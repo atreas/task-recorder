@@ -10,6 +10,7 @@ public enum Metric
     Memory,
     Disk,
     Network,
+    Gpu,
 
     /// <summary>The number of processes.</summary>
     Count,
@@ -19,9 +20,9 @@ public enum Metric
 public static class Metrics
 {
     /// <summary>The number of metrics that have a line in the graph and a column in the list.</summary>
-    public const int Shown = 4;
+    public const int Shown = 5;
 
-    public static readonly IReadOnlyList<Metric> All = [Metric.Cpu, Metric.Memory, Metric.Disk, Metric.Network];
+    public static readonly IReadOnlyList<Metric> All = [Metric.Cpu, Metric.Memory, Metric.Disk, Metric.Network, Metric.Gpu];
 
     public static string Name(this Metric metric) =>
         metric switch
@@ -30,6 +31,7 @@ public static class Metrics
             Metric.Memory => "Memory",
             Metric.Disk => "Disk",
             Metric.Network => "Network",
+            Metric.Gpu => "GPU",
             _ => throw new ArgumentOutOfRangeException(nameof(metric)),
         };
 }

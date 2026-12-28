@@ -21,6 +21,7 @@ type level struct {
 type usage struct {
 	def            *Def
 	cpu, disk, net uint64
+	gpu            uint64
 	mem, swap      level
 	at             int64 // the levels are added up until here
 	ran            int64 // ms of data in this minute with the process; see run
@@ -62,7 +63,8 @@ type roller struct {
 	// The totals of the current minute: amounts, and levels times ms.
 	sums     []uint64
 	measured int64 // ms that they cover
-	peaks    [NumScored]uint64
+	peaks    [numPeaks]uint64
+	gpu      GPULoad
 }
 
 // rollup writes the one-minute copy of a segment and returns the last time in
@@ -110,6 +112,7 @@ func (r *roller) tick(t *Tick) {
 			u.cpu += e.CPU
 			u.disk += e.Disk
 			u.net += e.Net
+			u.gpu += e.GPU
 			u.mem.now, u.swap.now = e.Mem, e.Swap
 			u.run(true, before)
 		}
@@ -124,6 +127,11 @@ func (r *roller) tick(t *Tick) {
 }
 
 func (r *roller) total(t *Tick) {
+	if t.GPU.Known && t.Length > 0 {
+		r.gpu.Known = true
+		r.gpu.Used += t.GPU.Used
+		r.gpu.Peak = max(r.gpu.Peak, t.GPU.Used*1000/uint64(t.Length))
+	}
 	isLevel := levels(r.source)
 	if len(t.Totals) != len(isLevel) || t.Length <= 0 { // another distro had them
 		return
@@ -155,18 +163,18 @@ func (r *roller) close(now int64) {
 	}
 	// The end of a process is reported one tick late, so that what it used in
 	// its last minute still counts.
-	t := Tick{End: now, Length: r.length, Totals: r.totals(), Gone: r.gone}
+	t := Tick{End: now, Length: r.length, Totals: r.totals(), GPU: r.gpu, Gone: r.gone}
 	r.gone = nil
 	span := uint64(max(1, now-r.begin))
 	for i, u := range r.procs {
 		u.advance(now)
 		mem, swap := u.mem.area/span, u.swap.area/span
-		if u.cpu|u.disk|u.net != 0 || differs(mem, u.mem.last) || differs(swap, u.swap.last) {
+		if u.cpu|u.disk|u.net|u.gpu != 0 || differs(mem, u.mem.last) || differs(swap, u.swap.last) {
 			if u.redefined {
 				r.w.define(i, u.def)
 				u.written, u.redefined = true, false
 			}
-			t.Entries = append(t.Entries, Entry{Index: i, CPU: u.cpu, Mem: mem, Swap: swap, Disk: u.disk, Net: u.net})
+			t.Entries = append(t.Entries, Entry{Index: i, CPU: u.cpu, Mem: mem, Swap: swap, Disk: u.disk, Net: u.net, GPU: u.gpu})
 			u.mem.last, u.swap.last = mem, swap
 		}
 		still := u.running
@@ -174,7 +182,8 @@ func (r *roller) close(now int64) {
 		if u.written && u.ran < r.length {
 			t.Short = append(t.Short, Ran{i, u.ran})
 		}
-		u.cpu, u.disk, u.net, u.mem.area, u.swap.area, u.ran, u.running = 0, 0, 0, 0, 0, 0, still
+		u.cpu, u.disk, u.net, u.gpu = 0, 0, 0, 0
+		u.mem.area, u.swap.area, u.ran, u.running = 0, 0, 0, still
 		if u.ended {
 			if u.written {
 				r.gone = append(r.gone, i)
@@ -185,7 +194,7 @@ func (r *roller) close(now int64) {
 	slices.SortFunc(t.Entries, func(a, b Entry) int { return cmp.Compare(a.Index, b.Index) })
 	r.w.tick(&t)
 	r.length, r.begin = 0, now
-	r.sums, r.measured, r.peaks = nil, 0, [NumScored]uint64{}
+	r.sums, r.measured, r.peaks, r.gpu = nil, 0, [numPeaks]uint64{}, GPULoad{}
 }
 
 // totals returns the sums and averages of the current minute, and for Windows

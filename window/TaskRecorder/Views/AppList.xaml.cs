@@ -14,9 +14,9 @@ public partial class AppList : UserControl
 {
     /// <summary>
     /// What gets the strongest shade in a column, unless something uses even
-    /// more: 15 % CPU, 8 GB, 20 MB/s and 8 Mb/s.
+    /// more: 15 % CPU, 8 GB, 20 MB/s, 8 Mb/s and 30 % GPU.
     /// </summary>
-    private static readonly double[] StrongestShade = [1500, 8192, 20_480, 8000];
+    private static readonly double[] StrongestShade = [1500, 8192, 20_480, 8000, 3000];
 
     private readonly RowList rows;
     private readonly IReadOnlyList<GridViewColumnHeader> headers; // by metric
@@ -32,7 +32,7 @@ public partial class AppList : UserControl
         List.PreviewMouseLeftButtonDown += LetGoOfChosen;
         List.SizeChanged += (_, _) => FitNameColumn();
 
-        headers = [CpuHeader, MemoryHeader, DiskHeader, NetworkHeader];
+        headers = [CpuHeader, MemoryHeader, DiskHeader, NetworkHeader, GpuHeader];
         foreach (Metric metric in Metrics.All)
         {
             headers[(int)metric].Click += (_, _) => SortAsked?.Invoke(this, metric);
@@ -197,7 +197,7 @@ public partial class AppList : UserControl
     /// <summary>The names get the width that the numbers leave.</summary>
     private void FitNameColumn()
     {
-        const double Least = 160;
+        const double Least = 140;
         GridViewColumnCollection columns = ((GridView)List.View).Columns;
         double others = columns.Skip(1).Sum(c => c.ActualWidth) + (double)FindResource("ScrollBarWidth") + 2;
         columns[0].Width = Math.Max(Least, List.ActualWidth - others);

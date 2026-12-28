@@ -11,17 +11,18 @@ import (
 // Metric is one thing that is measured per group of processes.
 type Metric int
 
-// The first four metrics make a group stand out; see Group.Score.
+// The metrics up to GPU make a group stand out; see Group.Score.
 const (
 	CPU Metric = iota
 	Mem
 	Disk
 	Net
+	GPU
 	Count // of processes
 	Swap
 	NumMetrics
 
-	NumScored = int(Net) + 1
+	NumScored = int(GPU) + 1
 )
 
 // Group is a set of processes that are shown as one: everything with the same
@@ -55,7 +56,7 @@ type KeyFunc func(source string, d *Def) string
 // Aggregate adds ticks up into N steps of Step ms, starting at From.
 //
 // Levels are kept as level * ms and have to be divided by the ms of data in
-// their step: VMLength for VM, and Length for the rest.
+// their step: VMLength for VM, and Covered for the rest.
 type Aggregate struct {
 	From, Step int64
 	N          int
@@ -68,6 +69,7 @@ type Aggregate struct {
 	Busy         []float64              // of the busiest disk
 	VM           [NumVMTotals][]float64 // the WSL virtual machine
 	VMLength     []float64
+	GPULength    []float64 // ms in which the use of the GPU is known
 
 	Threads, MemTotal, VMMemTotal uint64
 
@@ -78,7 +80,7 @@ type Aggregate struct {
 func NewAggregate(from, step int64, n int, key KeyFunc) *Aggregate {
 	a := &Aggregate{From: from, Step: step, N: n, key: key,
 		Groups: map[string]*Group{}, Length: map[string][]float64{},
-		VMLength: make([]float64, n), Busy: make([]float64, n)}
+		VMLength: make([]float64, n), GPULength: make([]float64, n), Busy: make([]float64, n)}
 	for i := range a.Win {
 		a.Win[i], a.WinPeak[i] = make([]float64, n), make([]float64, n)
 	}
@@ -86,6 +88,15 @@ func NewAggregate(from, step int64, n int, key KeyFunc) *Aggregate {
 		a.VM[i] = make([]float64, n)
 	}
 	return a
+}
+
+// Covered returns the ms of data in each step for a metric of a source, or nil
+// if there is none. Windows can be measured without its GPU.
+func (a *Aggregate) Covered(source string, m Metric) []float64 {
+	if m == GPU && source == Windows {
+		return a.GPULength
+	}
+	return a.Length[source]
 }
 
 // Group returns the group with this key, and makes it if needed.
@@ -129,7 +140,7 @@ func (a *Aggregate) AddTotals(source string, totals []uint64, step int, length, 
 func (a *Aggregate) addWindows(totals []uint64, step int, length, share float64) {
 	a.MemTotal, a.Threads = totals[WinMemTotal], totals[WinThreads]
 	a.Busy[step] += float64(totals[WinDiskBusy]) * length
-	for i := range a.Win {
+	for i := range numPeaks {
 		x := float64(totals[i])
 		peak := x
 		if i == WinMem {
@@ -143,6 +154,20 @@ func (a *Aggregate) addWindows(totals []uint64, step int, length, share float64)
 		}
 		a.WinPeak[i][step] = max(a.WinPeak[i][step], peak)
 	}
+}
+
+// AddGPU does the same as AddTotals for the GPU of the PC.
+func (a *Aggregate) AddGPU(g GPULoad, step int, length, share float64) {
+	if !g.Known {
+		return
+	}
+	peak := float64(g.Peak)
+	if g.Peak == 0 {
+		peak = float64(g.Used) * share * 1000 / length
+	}
+	a.GPULength[step] += length
+	a.Win[GPU][step] += float64(g.Used) * share
+	a.WinPeak[GPU][step] = max(a.WinPeak[GPU][step], peak)
 }
 
 func (a *Aggregate) addVM(totals []uint64, step int, length, share float64) {
@@ -327,6 +352,7 @@ func (r *segmentReader) tick(t *Tick) {
 			}
 		}
 		r.a.AddTotals(r.source, t.Totals, part.step, ms, part.share)
+		r.a.AddGPU(t.GPU, part.step, ms, part.share)
 	}
 	if len(t.Short) > 0 {
 		for _, g := range r.groups {
@@ -344,6 +370,7 @@ func (r *segmentReader) entry(p *seen, e *Entry) {
 		r.a.Add(p.group, CPU, part.step, float64(e.CPU)*part.share)
 		r.a.Add(p.group, Disk, part.step, float64(e.Disk)*part.share)
 		r.a.Add(p.group, Net, part.step, float64(e.Net)*part.share)
+		r.a.Add(p.group, GPU, part.step, float64(e.GPU)*part.share)
 	}
 }
 

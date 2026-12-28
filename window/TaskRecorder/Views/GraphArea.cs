@@ -144,8 +144,12 @@ public sealed class GraphArea : Grid
         int users = shown.Length > 2 ? 1 : 3;
         foreach (Metric metric in shown)
         {
+            if (!now.Moment.Table.Measured(metric, step))
+            {
+                continue;
+            }
             double percent = now.Subject.Percent(metric, step);
-            string part = metric == Metric.Cpu || double.IsNaN(percent) ? "" : $"  ({Format.Percent(percent)})";
+            string part = metric is Metric.Cpu or Metric.Gpu || double.IsNaN(percent) ? "" : $"  ({Format.Percent(percent)})";
             lines.Add(new TipLine(Palette.Of(metric), metric.Name(), Format.Amount(metric, now.Subject.At(metric, step)) + part));
             if (now.Row == null)
             {

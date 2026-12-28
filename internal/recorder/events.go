@@ -14,6 +14,7 @@ const (
 	busyCPU   Kind = "cpu"
 	busyDisk  Kind = "disk"
 	busyNet   Kind = "net"
+	busyGPU   Kind = "gpu"
 	swapping  Kind = "swap"
 	vmFull    Kind = "wslmem"
 	vmStalled Kind = "stall"
@@ -54,6 +55,7 @@ func newEventLog() eventLog {
 		{kind: busyCPU, text: "CPU busy", on: 85, off: 65, need: 7000},    // %
 		{kind: busyDisk, text: "Disk busy", on: 150, off: 75, need: 9000}, // MB/s
 		{kind: busyNet, text: "Network busy", need: 9000},                 // Mb/s, see setNetwork
+		{kind: busyGPU, text: "GPU busy", on: 85, off: 65, need: 7000},    // %
 		{kind: swapping, text: "Heavy swapping", on: 50, off: 20, need: 5000},
 		{kind: vmFull, text: "WSL nearly full", on: 92, off: 85, need: 3000},
 		{kind: vmStalled, text: "WSL not responding", on: 10, off: 5, need: 1500}, // seconds

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Media;
 using TaskRecorder.Model;
 
@@ -32,21 +33,24 @@ public static class Palette
     public static readonly SolidColorBrush Danger = Solid(0xEB6263);
     public static readonly SolidColorBrush DangerInk = Solid(0xF3A3A3);
 
-    // Chosen so that all four stay apart on one graph, for color-blind eyes
+    // Chosen so that all five stay apart on one graph, for color-blind eyes
     // too. The tray icon uses the same: see internal/tray/icon.go.
-    private static readonly Color[] metrics = [Rgb(0x0280F7), Rgb(0xC14ABB), Rgb(0x1BB685), Rgb(0xF0720A)];
+    private static readonly Color[] metrics = [Rgb(0x0280F7), Rgb(0xC14ABB), Rgb(0x1BB685), Rgb(0xF0720A), Rgb(0xE3CF2B)];
+
+    // Behind white numbers. Only the yellow has to be darker for that.
+    private static readonly Color[] shades = [.. metrics.Take(4), Rgb(0xA08F12)];
 
     private static readonly Dictionary<Color, SolidColorBrush> cache = [];
 
     public static SolidColorBrush Of(Metric metric) => Brush(metrics[(int)metric]);
 
-    /// <summary>The color of a metric, more or less transparent.</summary>
+    /// <summary>The background of a number, more or less transparent.</summary>
     /// <param name="strength">From 0 to 1. It is rounded, so that there are few different brushes.</param>
     public static SolidColorBrush Tint(Metric metric, double strength)
     {
         const int Shades = 24;
         int shade = (int)(Math.Max(0, Math.Min(1, strength)) * Shades);
-        Color color = metrics[(int)metric];
+        Color color = shades[(int)metric];
         color.A = (byte)(shade * 255 / Shades);
         return Brush(color);
     }

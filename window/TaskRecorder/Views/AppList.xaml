@@ -60,7 +60,7 @@
           <GridViewColumn Width="300" CellTemplate="{StaticResource NameCell}">
             <GridViewColumnHeader x:Name="NameHeader" HorizontalContentAlignment="Left" />
           </GridViewColumn>
-          <GridViewColumn Width="72">
+          <GridViewColumn Width="66">
             <GridViewColumnHeader x:Name="CpuHeader" Style="{StaticResource SortHeader}" />
             <GridViewColumn.CellTemplate>
               <DataTemplate>
@@ -68,7 +68,7 @@
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Width="86">
+          <GridViewColumn Width="80">
             <GridViewColumnHeader x:Name="MemoryHeader" Style="{StaticResource SortHeader}" />
             <GridViewColumn.CellTemplate>
               <DataTemplate>
@@ -76,7 +76,7 @@
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Width="86">
+          <GridViewColumn Width="80">
             <GridViewColumnHeader
               x:Name="DiskHeader"
               Style="{StaticResource SortHeader}"
@@ -88,11 +88,23 @@
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Width="86">
+          <GridViewColumn Width="80">
             <GridViewColumnHeader x:Name="NetworkHeader" Style="{StaticResource SortHeader}" />
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <c:NumberCell Metric="Network" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Width="60">
+            <GridViewColumnHeader
+              x:Name="GpuHeader"
+              Style="{StaticResource SortHeader}"
+              ToolTip="Of the part of the GPU that the app uses most, as in Task Manager. A GPU has parts that work side by side, such as 3D and video, so the apps together can have more than the PC."
+            />
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <c:NumberCell Metric="Gpu" />
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>

@@ -23,10 +23,10 @@ A segment is a list of records, and every number in it is an unsigned varint. A 
 
 ```
 record  = length  kind  body          length counts kind and body, at most 16 MB
-kind    = 'D' (definition) | 'T' (tick)
+kind    = 'D' (definition) | 'T' (tick) | 'G' (GPU)
 ```
 
-A reader stops at the first record that is damaged or cut off, and keeps everything before it. A crash therefore loses a few seconds at most.
+A reader skips the kinds that it does not know. It stops at the first record that is damaged or cut off, and keeps everything before it. A crash therefore loses a few seconds at most.
 
 ### Definition
 
@@ -60,6 +60,17 @@ bits  = 1 CPU (µs) | 2 memory (KB) | 4 swap (KB) | 8 disk (bytes) | 16 network 
 Entries are sorted by index, so the distances are small and most of them fit into one or two bytes. A process that did almost nothing is left out of the tick, and its use is carried over to the next one that has it. Thousands of tiny commands never use enough to get a definition; they still count in the totals.
 
 In a one-minute copy, a process that was there for less than the whole minute is listed with the ms it ran. Without that, everything that ran at some time in the minute would seem to have run side by side.
+
+### GPU
+
+What the GPU did in the tick that follows. Since version 1.2; earlier versions skip it, and read everything else.
+
+```
+G  used(µs)  peak                      peak only in one-minute copies, else 0
+   (distance to the previous index  used(µs))*     up to the end of the record
+```
+
+The engines of a GPU work side by side. `used` is the time of the busiest one: for the whole GPU, or for one process. The processes can therefore have more than the GPU as a whole. `peak` is the highest second, in µs per second. Without this record, the GPU was not measured in that tick, which is not the same as 0.
 
 ### Totals
 

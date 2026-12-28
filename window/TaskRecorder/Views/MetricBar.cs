@@ -20,7 +20,6 @@ public sealed class MetricBar : UniformGrid
     {
         FontSize = 11,
         HorizontalAlignment = HorizontalAlignment.Right,
-        Padding = new Thickness(6, 0, 6, 1),
         ToolTip = "Show or hide a small graph for each processor thread",
     };
 
@@ -63,7 +62,7 @@ public sealed class MetricBar : UniformGrid
         foreach (MetricChip chip in chips)
         {
             Metric metric = chip.Metric;
-            if (scene.Moment.IsKnown)
+            if (scene.Subject.KnowsThen(metric))
             {
                 chip.Show(Format.Amount(metric, scene.Subject.Then(metric)), Part(scene, metric), averaged);
             }
@@ -83,6 +82,7 @@ public sealed class MetricBar : UniformGrid
         return metric switch
         {
             Metric.Cpu => $"of {table.Threads} threads",
+            Metric.Gpu => scene.Now?.Machine?.Gpus?.FirstOrDefault() is { } gpu ? $"of {gpu.Name}" : "",
             Metric.Memory => $"{part} of {Format.Amount(metric, table.Memory)}",
             Metric.Disk => double.IsNaN(percent) ? "" : $"{part} busy",
             _ when IsSecret(scene) => "needs permission",
@@ -100,14 +100,16 @@ public sealed class MetricBar : UniformGrid
     private void Fit(double width)
     {
         const double Narrow = 172;
-        const double VeryNarrow = 140;
+        const double Tight = 112;
         bool narrow = width < Narrow;
+        bool tight = width < Tight;
         foreach (MetricChip chip in chips)
         {
-            chip.SetNarrow(narrow);
+            chip.SetSize(narrow, tight);
         }
-        threads.Content = width < VeryNarrow ? "▦" : "Threads";
+        threads.Content = tight ? "▦" : "Threads";
+        threads.Padding = tight ? new Thickness(3, 0, 3, 0) : new Thickness(6, 0, 6, 1);
         threads.VerticalAlignment = narrow ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-        threads.Margin = narrow ? new Thickness(0, 5, 12, 0) : new Thickness(0, 0, 12, 5);
+        threads.Margin = narrow ? new Thickness(0, 5, tight ? 9 : 12, 0) : new Thickness(0, 0, 12, 5);
     }
 }
