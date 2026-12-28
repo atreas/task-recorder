@@ -19,11 +19,17 @@ public static class ProcessFacts
             new Fact("", moment.IsAverage ? "Last 5 s" : "Then", "Average", "Highest"),
             .. Metrics.All.Select(metric => new Fact(
                 metric.Name(),
-                moment.IsKnown ? Format.Amount(metric, row.Then(metric)) : Highest.Unknown,
-                ran.Length > 0 ? Format.Amount(metric, ran.Average(i => row.At(metric, i))) : Highest.Unknown,
+                row.KnowsThen(metric) ? Format.Amount(metric, row.Then(metric)) : Highest.Unknown,
+                Average(row, metric, ran.Where(i => row.Reveals(metric) && table.Measured(metric, i))),
                 Highest.Of(row, metric, table)
             )),
         ];
+    }
+
+    private static string Average(RowSubject row, Metric metric, IEnumerable<int> steps)
+    {
+        double[] values = [.. steps.Select(i => row.At(metric, i))];
+        return values.Length > 0 ? Format.Amount(metric, values.Average()) : Highest.Unknown;
     }
 
     public static IReadOnlyList<Fact> About(Scene scene, RowSubject row)

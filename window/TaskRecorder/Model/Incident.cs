@@ -58,6 +58,7 @@ public sealed record Incident
             "wslmem" or "swap" or "grow" => Metric.Memory,
             "disk" => Metric.Disk,
             "net" => Metric.Network,
+            "gpu" => Metric.Gpu,
             _ => null,
         };
 
@@ -68,6 +69,7 @@ public sealed record Incident
             "cpu" or "stall" => Metric.Cpu,
             "disk" or "swap" => Metric.Disk,
             "net" => Metric.Network,
+            "gpu" => Metric.Gpu,
             _ => Metric.Memory,
         };
 
@@ -78,7 +80,7 @@ public sealed record Incident
             double round = Math.Round(Value);
             return Kind switch
             {
-                "cpu" or "wslmem" => $"{Text} {round}%",
+                "cpu" or "gpu" or "wslmem" => $"{Text} {round}%",
                 "disk" or "swap" => $"{Text} {round} MB/s",
                 "net" => $"{Text} {round} Mb/s",
                 "grow" => $"{Text} {Format.Amount(Metric.Memory, Value * 1024)}",

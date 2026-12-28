@@ -1,7 +1,7 @@
 //go:build windows
 
 // Package winsample measures Windows: every process, and the processor,
-// memory, disks and network adapters as a whole. It needs no administrator
+// memory, disks, network adapters and GPU as a whole. It needs no administrator
 // rights.
 package winsample
 
@@ -42,6 +42,7 @@ type Sampler struct {
 	cpu     cpuMeter
 	disks   disks
 	net     adapters
+	gpu     gpuMeter
 	details details
 	perApp  map[uint32]uint64 // network bytes by PID, from the trace
 }
@@ -51,17 +52,21 @@ type counts struct{ processes, threads, handles int }
 
 // Sample is what Windows did since the sample before.
 type Sample struct {
-	Length  int64           // ms, without the time that the PC slept; 0 for the first one, which only sets the baseline
-	Totals  []uint64        // in the order of history.WinCPU and so on
-	Threads []int           // the load of each logical processor in percent, or nil if it is not known
-	Fresh   []*process.Proc // processes that are new, or were there from the beginning
-	Gone    []*process.Proc // and that have ended
+	Length int64    // ms, without the time that the PC slept; 0 for the first one, which only sets the baseline
+	Totals []uint64 // in the order of history.WinCPU and so on
+	GPU    history.GPULoad
+	// µs of it that virtual machines used, which usually means WSL. Windows
+	// does not say which process they are.
+	OtherGPU uint64
+	Threads  []int           // the load of each logical processor in percent, or nil if it is not known
+	Fresh    []*process.Proc // processes that are new, or were there from the beginning
+	Gone     []*process.Proc // and that have ended
 }
 
 // New prepares a sampler.
 func New() *Sampler {
 	s := &Sampler{threads: processorThreads(), buf: make([]byte, 2<<20), procs: map[uint32]*process.Proc{},
-		cpu: newCPUMeter(), net: adapters{row: make([]uint64, rowSize/8)}, details: newDetails()}
+		cpu: newCPUMeter(), net: adapters{row: make([]uint64, rowSize/8)}, gpu: newGPUMeter(), details: newDetails()}
 	s.memory.read()
 	return s
 }
@@ -165,6 +170,7 @@ func (s *Sampler) Sample(time.Time) *Sample {
 	s.takeAll(x)
 	s.introduce(x.Fresh)
 	s.addNetwork()
+	x.GPU, x.OtherGPU = s.gpu.sample(x.Length, s.procs)
 	s.memory.read()
 	moved, busy := s.disks.sample(x.Length)
 	x.Totals = []uint64{
@@ -286,6 +292,7 @@ type Machine struct {
 	CommitLimit int64     `json:"commitLimit"`
 	Disks       []Disk    `json:"disks"`
 	Adapters    []Adapter `json:"adapters"`
+	GPUs        []GPU     `json:"gpus"`
 }
 
 // Machine describes the PC as of the last sample.
@@ -296,7 +303,7 @@ func (s *Sampler) Machine() Machine {
 		MHz: s.cpu.clock(), Processes: s.count.processes, Threads: s.count.threads, Handles: s.count.handles, Up: int64(up / 1000),
 		Installed: int64(s.memory.total / mb), Available: int64(s.memory.available / mb), CommitLimit: int64(s.memory.commitLimit / mb),
 		Committed: int64((s.memory.commitLimit - s.memory.commitAvailable) / mb),
-		Disks:     s.disks.list(), Adapters: s.net.list(),
+		Disks:     s.disks.list(), Adapters: s.net.list(), GPUs: s.gpu.list(),
 	}
 }
 

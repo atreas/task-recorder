@@ -130,6 +130,7 @@ func (r *Recorder) snapshot(m mode, group string) (a *history.Aggregate, total i
 	a = history.NewAggregate(r.last-length, length, 1, shown)
 	a.Last = r.last
 	addSource(a, history.Windows, r.windows.Totals, length)
+	a.AddGPU(r.windows.GPU, 0, float64(length), 1)
 	for _, p := range r.cfg.Windows.Procs() {
 		put(p, length)
 	}
@@ -163,6 +164,7 @@ func addProcess(a *history.Aggregate, key string, p *process.Proc, length int64)
 	a.Add(g, history.CPU, 0, float64(p.Now.CPU))
 	a.Add(g, history.Disk, 0, float64(p.Now.Disk))
 	a.Add(g, history.Net, 0, float64(p.Now.Net))
+	a.Add(g, history.GPU, 0, float64(p.Now.GPU))
 	a.Add(g, history.Mem, 0, float64(p.Mem)*ms)
 	a.Add(g, history.Swap, 0, float64(p.Swap)*ms)
 	if p.Mem >= leastCounted || p.Swap >= leastCounted {
@@ -178,11 +180,13 @@ func (r *Recorder) standsOut(p *process.Proc, length int64) bool {
 		cpu    = 0.005     // of the whole PC
 		disk   = 1 << 20   // bytes/s
 		net    = 100_000   // bit/s
+		gpu    = 0.005     // of the whole GPU
 	)
 	seconds, threads := float64(length)/1000, float64(r.windows.Totals[history.WinThreads])
 	return p.Mem >= memory ||
 		float64(p.Now.CPU)/1e6 >= cpu*seconds*threads ||
-		float64(p.Now.Disk) >= disk*seconds || float64(p.Now.Net)*8 >= net*seconds
+		float64(p.Now.Disk) >= disk*seconds || float64(p.Now.Net)*8 >= net*seconds ||
+		float64(p.Now.GPU)/1e6 >= gpu*seconds
 }
 
 type presentProcess struct {

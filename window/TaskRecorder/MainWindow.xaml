@@ -54,7 +54,7 @@
 
     <Grid Grid.Row="3" Margin="0,6,0,0">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="1.12*" MinWidth="530" />
+        <ColumnDefinition Width="1.16*" MinWidth="560" />
         <ColumnDefinition Width="10" />
         <ColumnDefinition Width="1*" MinWidth="360" />
       </Grid.ColumnDefinitions>

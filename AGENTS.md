@@ -38,7 +38,7 @@ What helps to know:
 powershell.exe -c "cmd /c (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.atreas.task-recorder_is1').QuietUninstallString"
 ```
 
-It says nothing. Exit code 0 means that it worked, 1 that Task Recorder did not end: ask them to right-click its four bars in the notification area and choose **Quit and stop recording**, and try again. If the setup window was needed to install it, ask them to use **Settings > Apps** instead of this command.
+It says nothing. Exit code 0 means that it worked, 1 that Task Recorder did not end: ask them to right-click its five bars in the notification area and choose **Quit and stop recording**, and try again. If the setup window was needed to install it, ask them to use **Settings > Apps** instead of this command.
 
 This keeps what was recorded and the settings, in `%LOCALAPPDATA%\TaskRecorder`. Delete that folder only if they ask for it.
 

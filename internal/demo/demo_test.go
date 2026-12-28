@@ -51,7 +51,7 @@ func (a api) call(method, path string, body, answer any) {
 
 type group struct {
 	Key, Name string
-	Values    [6][]float64
+	Values    [7][]float64
 }
 
 type thread struct {
@@ -61,7 +61,7 @@ type thread struct {
 
 type table struct {
 	Last     int64
-	WSL, Win [4][]float64
+	WSL, Win [5][]float64
 	Cache    []float64
 	Groups   []group
 }

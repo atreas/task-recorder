@@ -2,6 +2,13 @@
 
 This project follows [semantic versioning](https://semver.org).
 
+## 1.2.0, 2026-12-28
+
+- The GPU is the fifth thing that is recorded, next to CPU, memory, disk and network: for the whole PC and for each app, in the graph, the list, the history and the notification area
+- An event says when the GPU was kept busy, and by whom
+- What WSL does with the GPU is shown too, as one sum. Windows does not say which of its programs it is for
+- The PC's details show each graphics card and how much of its memory is in use
+
 ## 1.1.0, 2026-12-25
 
 The first release to download.

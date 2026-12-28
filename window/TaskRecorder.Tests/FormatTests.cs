@@ -20,6 +20,7 @@ public class FormatTests
     [InlineData(Metric.Network, 999, "999 kb/s")]
     [InlineData(Metric.Network, 6300, "6.3 Mb/s")]
     [InlineData(Metric.Network, 2_500_000, "2.5 Gb/s")]
+    [InlineData(Metric.Gpu, 6400, "64%")]
     public void Amounts_have_units_that_fit(Metric metric, double amount, string text) => Assert.Equal(text, Format.Amount(metric, amount));
 
     [Theory]

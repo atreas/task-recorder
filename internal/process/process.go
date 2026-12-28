@@ -8,8 +8,8 @@ import (
 	"github.com/atreas/task-recorder/internal/history"
 )
 
-// Usage is what a process used in the last tick: µs and bytes.
-type Usage struct{ CPU, Disk, Net uint64 }
+// Usage is what a process used in the last tick: µs of CPU and GPU, and bytes.
+type Usage struct{ CPU, Disk, Net, GPU uint64 }
 
 // Proc is a running process on either side.
 type Proc struct {

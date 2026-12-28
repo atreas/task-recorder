@@ -91,7 +91,7 @@ public sealed class Row : INotifyPropertyChanged
     {
         foreach (Metric metric in Metrics.All)
         {
-            double least = metric == Metric.Cpu ? 5 : .5; // that is not shown as 0
+            double least = metric is Metric.Cpu or Metric.Gpu ? 5 : .5; // that is not shown as 0
             double amount = group.At(metric, step);
             bool something = amount >= least;
             Brush shade =

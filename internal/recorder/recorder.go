@@ -180,11 +180,24 @@ func (r *Recorder) sample(now time.Time) {
 		r.wokeUp(now)
 	}
 	r.last, r.windows = at, x
+	r.chargeVM(procs)
 	r.threads.add(threadTick{End: at, Length: x.Length, Loads: x.Threads})
-	r.write(history.Windows, &history.Tick{End: at, Length: x.Length, Totals: x.Totals}, procs, x.Gone)
+	r.write(history.Windows, &history.Tick{End: at, Length: x.Length, Totals: x.Totals, GPU: x.GPU}, procs, x.Gone)
 	r.countOwn()
 	r.watchWindows(now)
 	r.showLevels()
+}
+
+// chargeVM books what programs in WSL did with the GPU on the process of its
+// virtual machine. Windows only says that it was somebody in there. r.mu is held.
+func (r *Recorder) chargeVM(procs map[uint32]*process.Proc) {
+	for _, p := range procs {
+		if p.Owner == process.OwnerVM {
+			p.Now.GPU += r.windows.OtherGPU
+			p.PendGPU += r.windows.OtherGPU
+			return
+		}
+	}
 }
 
 // wokeUp forgets what the distros have said before the PC slept, or before its
@@ -254,8 +267,8 @@ func (r *Recorder) setPace(now time.Time) {
 
 // load is what the whole PC did in the last sample.
 type load struct {
-	cpu, memory, disk float64 // 0 to 1
-	diskMB, netMb     float64 // per second
+	cpu, memory, disk, gpu float64 // 0 to 1
+	diskMB, netMb          float64 // per second
 }
 
 func (r *Recorder) pcLoad() load {
@@ -266,6 +279,7 @@ func (r *Recorder) pcLoad() load {
 		disk:   float64(t[history.WinDiskBusy]) / 10_000,
 		diskMB: float64(t[history.WinDisk]) / 1000 / ms,
 		netMb:  float64(t[history.WinNet]) * 8 / 1000 / ms,
+		gpu:    float64(r.windows.GPU.Used) / 1000 / ms,
 	}
 }
 
@@ -278,10 +292,13 @@ func (r *Recorder) showLevels() {
 	pc := r.windows.Totals
 	tip := fmt.Sprintf("CPU %.0f%%   Memory %.1f of %s\nDisk %.0f%%, %.1f MB/s\nNetwork %.0f%%, %.1f Mb/s",
 		l.cpu*100, gigabytes(pc[history.WinMem]), sizeText(pc[history.WinMemTotal]), l.disk*100, l.diskMB, net*100, l.netMb)
+	if r.windows.GPU.Known {
+		tip += fmt.Sprintf("\nGPU %.0f%%", l.gpu*100)
+	}
 	if d := r.reporter(); d != nil && d.totals != nil {
 		tip += fmt.Sprintf("\nWSL memory %.1f of %s", gigabytes(d.totals[history.VMMem]), sizeText(d.totals[history.VMMemTotal]))
 	}
-	r.cfg.Show(tray.Levels{l.cpu, l.memory, l.disk, net}, tip)
+	r.cfg.Show(tray.Levels{l.cpu, l.memory, l.disk, net, l.gpu}, tip)
 }
 
 // running yields every process on both sides with the length of its last

@@ -53,6 +53,7 @@ public sealed class LookTests : IDisposable
         look.Toggle(Metric.Cpu);
         look.Toggle(Metric.Memory);
         look.Toggle(Metric.Disk);
+        look.Toggle(Metric.Gpu);
         Assert.False(look.Shows(Metric.Cpu));
         Assert.True(look.Shows(Metric.Network));
 

@@ -50,6 +50,7 @@ func TestLayouts(t *testing.T) {
 		"created": {unsafe.Offsetof(p.created), 32}, "name": {unsafe.Offsetof(p.name), 64}, "pid": {unsafe.Offsetof(p.pid), 80},
 		"session": {unsafe.Offsetof(p.session), 100}, "read": {unsafe.Offsetof(p.read), 232},
 		"memory": {unsafe.Sizeof(memoryStatusEx{}), 64}, "disk": {unsafe.Sizeof(diskPerformance{}), 88}, "counter": {unsafe.Sizeof(counterItem{}), 24},
+		"raw counter": {unsafe.Sizeof(rawItem{}), 48}, "its value": {unsafe.Offsetof(rawItem{}.value), 24},
 	} {
 		if c[0] != c[1] {
 			t.Errorf("%s: %d, want %d", name, c[0], c[1])

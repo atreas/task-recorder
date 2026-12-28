@@ -17,7 +17,7 @@ public static class Format
     public static string Amount(Metric metric, double value) =>
         metric switch
         {
-            Metric.Cpu => Number(value / 100, value < 995 ? "0.0" : "0") + "%",
+            Metric.Cpu or Metric.Gpu => Number(value / 100, value < 995 ? "0.0" : "0") + "%",
             Metric.Memory or Metric.Swap => value < 1000 ? Number(value, "0") + " MB" : Number(value / 1024, "0.0") + " GB",
             Metric.Disk => value < LeastMegabytes ? Number(value, "0") + " KB/s" : Megabytes(value) + " MB/s",
             Metric.Network => value < 1000 ? Number(value, "0") + " kb/s"

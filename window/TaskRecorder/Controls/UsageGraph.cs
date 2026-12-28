@@ -22,7 +22,7 @@ public sealed class UsageGraph : FlowingChart
     /// <summary>The value of each metric in each step. NaN means that nothing is known.</summary>
     public float[][] Percent { get; } = new float[Metrics.Shown][];
 
-    public bool[] Shown { get; } = [true, true, true, true];
+    public bool[] Shown { get; } = [.. Metrics.All.Select(_ => true)];
 
     /// <summary>The percentage at the upper edge.</summary>
     public double Top { get; set; } = 100;

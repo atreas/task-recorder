@@ -66,6 +66,27 @@ public class UsageTableTests
         Assert.Equal(0, table.Find(Tables.Ben)!.At(Metric.Cpu, 0));
     }
 
+    /// <summary>Such as in history from before version 1.2.</summary>
+    [Fact]
+    public void A_gpu_that_was_not_measured_is_not_an_idle_one()
+    {
+        UsageTable table = Tables.Table(Start, 1000, [100, 200]);
+
+        Assert.True(table.Measured(Metric.Cpu, 1));
+        Assert.False(table.Measured(Metric.Gpu, 1));
+        Assert.Equal(0, table.Windows(Metric.Gpu, 1));
+    }
+
+    [Theory]
+    [InlineData(Group.Windows, Tables.Anna, Metric.Gpu, true)]
+    [InlineData(Group.Wsl, "u|p:anna", Metric.Gpu, false)]
+    [InlineData(Group.Wsl, Group.GpuOfWslKey, Metric.Gpu, true)]
+    [InlineData(Group.Wsl, "u|p:anna", Metric.Cpu, true)]
+    public void Only_the_sum_is_known_of_the_gpu_in_wsl(string side, string key, Metric metric, bool known)
+    {
+        Assert.Equal(known, new Group { Side = side, Key = key }.Reveals(metric));
+    }
+
     [Fact]
     public void Names_are_sent_once_and_remembered()
     {

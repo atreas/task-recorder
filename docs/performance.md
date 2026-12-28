@@ -36,7 +36,7 @@ The profile of the recorder had one large item. A sample needs the list of all p
 
 ### Moving a picture instead of drawing lines
 
-The graph flows continuously. Drawing four anti-aliased curves for every frame was the largest cost in the window. Now the lines are drawn once a second into a bitmap that is a little wider than the graph, and between seconds the bitmap only slides. It moves by whole pixels, and only when it would move by at least one: about 17 times a second instead of 30, with no visible difference.
+The graph flows continuously. Drawing anti-aliased curves for every frame was the largest cost in the window. Now the lines are drawn once a second into a bitmap that is a little wider than the graph, and between seconds the bitmap only slides. It moves by whole pixels, and only when it would move by at least one: about 17 times a second instead of 30, with no visible difference.
 
 ### Text without layout
 
@@ -52,6 +52,7 @@ About a hundred numbers in the list change every second. As WPF `TextBlock`s, ea
 - **Only what changed is sent and stored.** The agent keeps `/proc` files open and reports processes that did something, not all of them.
 - **Names travel once.** Command lines are long, so the API sends each one the first time only, and again if the name of a row changes.
 - **One counter for the total and every thread.** Windows has the load of the whole processor and of each thread as instances of the same counter, and reading all of them takes hardly longer than reading one. So the last minute of every thread is always there, for 0.05 ms per sample.
+- **The GPU as one list.** Windows counts each engine for each process, several hundred numbers in all. They come in one call, and their names are read in place, without making strings: 0.5 ms per sample, of about 8.
 - **New seconds are appended.** The window does not ask for the whole range again; it merges the new second into the table it has.
 - **Long ranges use one-minute copies**, which are about a third of the size.
 - **Slower when nobody looks.** Two seconds between samples instead of one.

@@ -17,6 +17,8 @@ import (
 type fakePC struct {
 	procs       map[uint32]*process.Proc
 	threads     []int // load in %
+	gpu         history.GPULoad
+	otherGPU    uint64
 	fresh, gone []*process.Proc
 	silent      bool // Windows does not answer
 	sampled     bool
@@ -29,7 +31,7 @@ func (f *fakePC) Sample(time.Time) *winsample.Sample {
 	if f.silent {
 		return nil
 	}
-	x := &winsample.Sample{Fresh: f.fresh, Gone: f.gone, Threads: f.threads, Totals: []uint64{
+	x := &winsample.Sample{Fresh: f.fresh, Gone: f.gone, Threads: f.threads, GPU: f.gpu, OtherGPU: f.otherGPU, Totals: []uint64{
 		history.WinCPU: 4e6, history.WinMem: 8 << 20, history.WinDisk: 1e6, history.WinNet: 1e6,
 		history.WinMemTotal: 16 << 20, history.WinThreads: 10, history.WinDiskBusy: 100,
 	}}

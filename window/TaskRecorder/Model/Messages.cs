@@ -40,6 +40,23 @@ public sealed class Adapter
     public long Sent { get; set; }
 }
 
+/// <summary>A graphics card. Its memory is in MB.</summary>
+[DataContract]
+public sealed class Gpu
+{
+    [DataMember(Name = "name")]
+    public string Name { get; set; } = "";
+
+    [DataMember(Name = "busy")]
+    public int Busy { get; set; }
+
+    [DataMember(Name = "memory")]
+    public long Memory { get; set; }
+
+    [DataMember(Name = "installed")]
+    public long Installed { get; set; }
+}
+
 [DataContract]
 public sealed class Machine
 {
@@ -72,6 +89,9 @@ public sealed class Machine
 
     [DataMember(Name = "adapters")]
     public Adapter[]? Adapters { get; set; }
+
+    [DataMember(Name = "gpus")]
+    public Gpu[]? Gpus { get; set; }
 }
 
 /// <summary>What only a running process can tell.</summary>

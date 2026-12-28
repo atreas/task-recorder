@@ -77,6 +77,10 @@ public sealed class UsageTable : GroupSeries<Group>
 
     public bool HasBusy(int step) => step >= 0 && step < Steps && busy[step] >= 0;
 
+    /// <summary>Whether a metric was measured in a step of which something is known. The GPU is missing on
+    /// some PCs, and in history from before version 1.2.</summary>
+    public bool Measured(Metric metric, int step) => metric != Metric.Gpu || windows[(int)metric][step] >= 0;
+
     public double Wsl(Metric metric, int step) => Math.Max(0, wsl[(int)metric][step]);
 
     public double Windows(Metric metric, int step) => Math.Max(0, windows[(int)metric][step]);
@@ -125,6 +129,7 @@ public sealed class UsageTable : GroupSeries<Group>
         switch (metric)
         {
             case Metric.Cpu:
+            case Metric.Gpu:
                 return amount / 100;
             case Metric.Memory:
                 return Memory > 0 ? 100 * amount / Memory : 0;

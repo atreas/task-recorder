@@ -13,12 +13,9 @@ namespace TaskRecorder.Controls;
 /// </summary>
 public sealed class MetricChip : SwitchButton
 {
-    private readonly TextBlock value = new()
-    {
-        FontSize = 14.5,
-        FontWeight = FontWeights.SemiBold,
-        HorizontalAlignment = HorizontalAlignment.Left,
-    };
+    private readonly Border mark = new() { Height = 4, CornerRadius = new CornerRadius(2) };
+    private readonly TextBlock name = new();
+    private readonly TextBlock value = new() { FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock detail = new()
     {
         FontSize = 11.5,
@@ -31,18 +28,11 @@ public sealed class MetricChip : SwitchButton
         Metric = metric;
         SetResourceReference(StyleProperty, "Chip");
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        name.Children.Add(
-            new Border
-            {
-                Width = 9,
-                Height = 4,
-                CornerRadius = new CornerRadius(2),
-                Background = Palette.Of(metric),
-                Margin = new Thickness(0, 1, 5, 0),
-            }
-        );
-        name.Children.Add(new TextBlock { Text = metric.Name() });
+        name.Text = metric.Name();
+        var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        mark.Background = Palette.Of(metric);
+        title.Children.Add(mark);
+        title.Children.Add(name);
 
         var layout = new Grid();
         layout.ColumnDefinitions.Add(new ColumnDefinition());
@@ -52,18 +42,24 @@ public sealed class MetricChip : SwitchButton
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
         Grid.SetColumnSpan(detail, 2);
-        layout.Children.Add(name);
+        layout.Children.Add(title);
         layout.Children.Add(value);
         layout.Children.Add(detail);
         Content = layout;
-        SetNarrow(false);
+        SetSize(narrow: false, tight: false);
     }
 
     public Metric Metric { get; }
 
-    /// <summary>Puts the value below the name where there is no room next to it.</summary>
-    public void SetNarrow(bool narrow)
+    /// <param name="narrow">Whether the value has to go below the name, because there is no room next to it.</param>
+    /// <param name="tight">Whether there is hardly enough room even for that.</param>
+    public void SetSize(bool narrow, bool tight)
     {
+        mark.Width = tight ? 6 : 9;
+        mark.Margin = new Thickness(0, 1, tight ? 3 : 5, 0);
+        name.FontSize = tight ? 11.5 : 13;
+        value.FontSize = tight ? 13 : 14.5;
+        Padding = tight ? new Thickness(5, 5, 1, 6) : new Thickness(7, 5, 7, 6);
         Grid.SetRow(value, narrow ? 1 : 0);
         Grid.SetColumn(value, narrow ? 0 : 1);
         Grid.SetColumnSpan(value, narrow ? 2 : 1);

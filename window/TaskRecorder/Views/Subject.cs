@@ -26,20 +26,29 @@ public abstract class Subject(Moment moment)
     /// <summary>Whether anything is known about it in a step of the visible time.</summary>
     public virtual bool Knows(int step) => Moment.Table.Has(step);
 
+    /// <summary>Whether it can be known what it uses of a metric.</summary>
+    public virtual bool Reveals(Metric metric) => true;
+
     /// <summary>What it used in a step of the visible time.</summary>
     public abstract double At(Metric metric, int step);
 
     /// <summary>The most it used within a step, as far as that is known.</summary>
     public virtual double Peak(Metric metric, int step) => At(metric, step);
 
+    /// <summary>Whether it is known what it used at the chosen moment.</summary>
+    public bool KnowsThen(Metric metric) => Moment.IsKnown && Reveals(metric) && Source.Measured(metric, Moment.Step);
+
     /// <summary>What <see cref="Then"/> is of all that the PC can do. NaN if that is not known.</summary>
     public double PercentThen(Metric metric) => Percent(Source, metric, Moment.Step, Then(metric));
 
     /// <summary>What <see cref="At"/> is of all that the PC can do. NaN where nothing is known.</summary>
-    public double Percent(Metric metric, int step) => Knows(step) ? Percent(Moment.Table, metric, step, At(metric, step)) : double.NaN;
+    public double Percent(Metric metric, int step) =>
+        Knows(step) && Reveals(metric) ? Percent(Moment.Table, metric, step, At(metric, step)) : double.NaN;
 
     private double Percent(UsageTable table, Metric metric, int step, double amount) =>
-        metric == Metric.Disk && !table.HasBusy(step) ? double.NaN : table.Share(metric, step, amount, IsWholePc);
+        !table.Measured(metric, step) || (metric == Metric.Disk && !table.HasBusy(step))
+            ? double.NaN
+            : table.Share(metric, step, amount, IsWholePc);
 }
 
 /// <summary>The whole PC, or one side of it.</summary>
@@ -116,6 +125,8 @@ public sealed class RowSubject : Subject
 
     /// <summary>What Windows says about WSL is only the sum, so rows inside it need an agent that reports.</summary>
     public override bool Knows(int step) => past != null && base.Knows(step) && (Side != Group.Wsl || Moment.Table.HasWsl(step));
+
+    public override bool Reveals(Metric metric) => (past ?? Group)?.Reveals(metric) != false;
 
     public override double Then(Metric metric) => then?.At(metric, thenStep) ?? 0;
 

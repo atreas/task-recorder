@@ -18,6 +18,7 @@ public class Group
     private const string Made = "x|";
 
     public const string CacheKey = Made + "wslcache";
+    public const string GpuOfWslKey = Made + "wslgpu";
     public const string RestOfWindowsKey = Made + "winrest";
 
     public const string Windows = "win";
@@ -44,6 +45,10 @@ public class Group
 
     [DataMember(Name = "program")]
     public string? Program { get; set; }
+
+    /// <summary>Whether it can be known what it uses of a metric. What WSL does with the GPU is only known
+    /// as a sum, which is a row of its own.</summary>
+    public bool Reveals(Metric metric) => metric != Metric.Gpu || Side != Wsl || Key == GpuOfWslKey;
 
     /// <summary>By metric and step. Null for a metric stands for zeros.</summary>
     [DataMember(Name = "values")]

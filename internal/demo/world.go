@@ -38,7 +38,8 @@ type World struct {
 	procs    map[uint32]*process.Proc // on Windows
 	diskBusy float64
 	cpu      float64 // of the whole PC, 0 to 1
-	inside   load    // what WSL does as a whole
+	gpu      float64
+	inside   load // what WSL does as a whole
 	counters agentproto.VM
 	oomSeen  bool
 
@@ -61,14 +62,16 @@ type side struct {
 	at       time.Time       // of the last sample
 }
 
-// load is what something uses: processor threads, MB, MB/s and Mb/s.
-type load struct{ threads, memory, disk, net float64 }
+// load is what something uses: processor threads, MB, MB/s, Mb/s, and the
+// GPU from 0 to 1.
+type load struct{ threads, memory, disk, net, gpu float64 }
 
 func (l *load) add(o load) {
 	l.threads += o.threads
 	l.memory += o.memory
 	l.disk += o.disk
 	l.net += o.net
+	l.gpu += o.gpu
 }
 
 // alive says whether a program runs at a time, which is given relative to the
@@ -85,6 +88,7 @@ func (p *program) at(t time.Duration) load {
 	l.memory *= .96 + .08*noise(seed+1, t, 50*time.Second)
 	l.disk *= 1.6 * noise(seed+2, t, 3*time.Second)
 	l.net *= .3 + 1.4*noise(seed+3, t, 5*time.Second)
+	l.gpu *= .6 + .7*noise(seed+4, t, 4*time.Second)
 	return l
 }
 
@@ -114,7 +118,7 @@ func (w *World) Sample(now time.Time) *winsample.Sample {
 	result := &winsample.Sample{Length: now.Sub(w.windows.at).Milliseconds()}
 	w.windows.at = now
 	t, seconds := now.Sub(w.now), float64(result.Length)/1000
-	sum := load{threads: .35, memory: 3100, disk: .4 * noise(1, t, 4*time.Second)} // Windows itself
+	sum := load{threads: .35, memory: 3100, disk: .4 * noise(1, t, 4*time.Second), gpu: .004} // Windows itself
 	for _, x := range w.windows.programs {
 		p := w.procs[x.pid]
 		if !x.alive(t) {
@@ -139,6 +143,8 @@ func (w *World) Sample(now time.Time) *winsample.Sample {
 	}
 	w.cpu = min(1, sum.threads/threads)
 	w.diskBusy = min(1, sum.disk/420)
+	w.gpu = min(1, sum.gpu)
+	result.GPU = history.GPULoad{Known: true, Used: uint64(w.gpu * seconds * 1e6)}
 	result.Totals = []uint64{
 		history.WinCPU:      uint64(w.cpu * threads * seconds * 1e6),
 		history.WinMem:      uint64(sum.memory * 1024),
@@ -165,10 +171,11 @@ func (w *World) vmFromOutside() load {
 
 func (l load) record(p *process.Proc, seconds float64) {
 	p.Mem = uint64(l.memory * 1024)
-	p.Now = process.Usage{CPU: uint64(l.threads * seconds * 1e6), Disk: uint64(l.disk * seconds * 1e6), Net: uint64(l.net * seconds * mbps)}
+	p.Now = process.Usage{CPU: uint64(l.threads * seconds * 1e6), Disk: uint64(l.disk * seconds * 1e6), Net: uint64(l.net * seconds * mbps), GPU: uint64(l.gpu * seconds * 1e6)}
 	p.PendCPU += p.Now.CPU
 	p.PendDisk += p.Now.Disk
 	p.PendNet += p.Now.Net
+	p.PendGPU += p.Now.GPU
 	p.TotalCPU += p.Now.CPU
 	p.TotalIO += p.Now.Disk
 	p.Threads, p.Handles = 12+p.PID%30, 200+p.PID%900
@@ -192,6 +199,7 @@ func (w *World) Machine() winsample.Machine {
 			{Name: "D:", Model: "Example HDD 4TB", Busy: int(60 * noise(9, t, 7*time.Second))},
 		},
 		Adapters: []winsample.Adapter{{Name: "Ethernet", Received: int64(3000 * noise(5, t, 6*time.Second)), Sent: int64(500 * noise(6, t, 6*time.Second))}},
+		GPUs:     []winsample.GPU{{Name: "Example Graphics 12 GB", Busy: int(w.gpu * 10_000), Memory: 2600 + int64(5000*w.gpu), Installed: 12 << 10}},
 	}
 }
 

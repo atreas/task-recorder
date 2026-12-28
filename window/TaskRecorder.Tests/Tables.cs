@@ -15,7 +15,7 @@ internal static class Tables
     public const string Ben = "@win|p:ben";
     public const string Cache = Group.CacheKey;
 
-    private const string Metrics = "null,null,null,null"; // of a row that has no more than CPU and memory
+    private const string Metrics = "null,null,null,null,null"; // of a row that has no more than CPU and memory
 
     public static T Read<T>(string json) =>
         (T)new DataContractJsonSerializer(typeof(T)).ReadObject(new MemoryStream(Encoding.UTF8.GetBytes(json)));
@@ -38,8 +38,8 @@ internal static class Tables
         return Read<UsageTable>(
             $$"""
             {{{Span(from, step, cpu)}},"threads":8,"memory":16000,"netFull":100000,
-             "win":[{{values}},{{memory}},{{nothing}},{{nothing}}],"wsl":[{{nothing}},{{nothing}},{{nothing}},{{nothing}}],
-             "peak":[{{values}},{{memory}},{{nothing}},{{nothing}}],"cache":{{nothing}},"swap":{{nothing}},"busy":{{nothing}},
+             "win":[{{values}},{{memory}},{{nothing}},{{nothing}},{{nothing}}],"wsl":[{{nothing}},{{nothing}},{{nothing}},{{nothing}},{{nothing}}],
+             "peak":[{{values}},{{memory}},{{nothing}},{{nothing}},{{nothing}}],"cache":{{nothing}},"swap":{{nothing}},"busy":{{nothing}},
              "groups":[{{string.Join(",", rows)}}]}
             """
         );
