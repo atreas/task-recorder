@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Windows;
 using TaskRecorder.Model;
 using Xunit;
 
@@ -25,6 +26,47 @@ public sealed class LookTests : IDisposable
         Assert.False(next.Shows(Metric.Disk));
         Assert.True(next.Shows(Metric.Cpu));
     }
+
+    [Fact]
+    public void So_are_the_sizes_and_the_appearance()
+    {
+        var place = new Rect(-900, 20, 640, 330);
+        var appearance = new Appearance
+        {
+            Scale = 1.25,
+            LineWidth = 3,
+            Style = LineStyle.Steps,
+            Filled = true,
+        };
+        Look look = Look.Load(folder.Path);
+        (look.ListShare, look.GraphShare, look.Compact, look.OnTop) = (0, .7, true, true);
+        (look.CompactPlace, look.Appearance) = (place, appearance);
+        look.Save();
+
+        Look next = Look.Load(folder.Path);
+
+        Assert.Equal((0.0, .7, true, true), (next.ListShare, next.GraphShare, next.Compact, next.OnTop));
+        Assert.Equal((place, appearance), (next.CompactPlace, next.Appearance));
+    }
+
+    [Theory]
+    [InlineData("{\"range\":1}")] // of an older version
+    [InlineData("{\"appearance\":{}}")]
+    [InlineData("{\"appearance\":{\"scale\":70,\"line\":-1,\"style\":9}}")]
+    public void An_appearance_that_makes_no_sense_becomes_the_usual_one(string content)
+    {
+        File.WriteAllText(folder.File("window.json"), content);
+
+        Assert.Equal(new Appearance(), Look.Load(folder.Path).Appearance);
+    }
+
+    [Theory]
+    [InlineData(1, 1.1)]
+    [InlineData(-1, .9)]
+    [InlineData(99, 2)]
+    [InlineData(-99, .7)]
+    public void The_scale_goes_in_steps_up_to_its_limits(int steps, double scale) =>
+        Assert.Equal(scale, new Appearance().Scaled(steps).Scale);
 
     [Theory]
     [InlineData("")]

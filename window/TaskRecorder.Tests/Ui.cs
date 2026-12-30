@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using TaskRecorder.Theme;
 using Xunit;
 
 namespace TaskRecorder.Tests;
@@ -73,6 +74,7 @@ public sealed class Ui : IDisposable
         await await dispatcher.InvokeAsync(async () =>
         {
             errors.Clear();
+            Magnifier.Apply(1);
             await test();
             await Dispatcher.Yield(DispatcherPriority.ContextIdle);
             Assert.Empty(errors);

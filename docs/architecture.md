@@ -83,5 +83,7 @@ flowchart TB
 | what the setup program does | `setup/TaskRecorder.iss`, with `setup/test.ps1` |
 | when the window asks for what | `window/TaskRecorder/Connection/Feed.cs` |
 | averages, and the order of the list | `window/TaskRecorder/Model` |
+| how large the parts of the window are, and the compact one | `window/TaskRecorder/MainWindow.Layout.cs`, `Controls/SplitPanel.cs` |
+| what can be done with a row | `window/TaskRecorder/Views/RowMenu.cs`, `internal/recorder/tune.go`, `stop.go` |
 | what a part of the window says | `window/TaskRecorder/Views` |
 | the graph | `window/TaskRecorder/Controls/UsageGraph.cs`, `FlowingChart.cs` |

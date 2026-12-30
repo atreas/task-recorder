@@ -8,7 +8,7 @@
 - **Everything, WSL, Windows** at the top left choose the side.
 - Click a column to sort by it.
 - **Just start typing** to filter. The first match is selected as you type. The filter stays when you switch to programs or processes.
-- **Right-click** a row to stop it or to open the folder of its program, and a process to copy its command line.
+- **Right-click** a row for [what you can do with it](#what-you-can-do-with-a-row).
 
 **On the right** is one graph with five lines: CPU, memory, disk, network and GPU. Click one of the five boxes above it to hide or show its line.
 
@@ -26,14 +26,27 @@
 | Enter, in the list of processes | Show the details of the selected one |
 | Left, Right, Page Up, Page Down, on the graph | Move through time |
 | Menu key, on a row | The same as a right-click |
-| Esc | One step back: clears the filter, then leaves the process, then the app, then returns to now |
+| Esc | One step back: clears the filter, then leaves the process, then the app, then returns to now, and in the compact window then to the whole one |
+| F11 | Switch between the compact and the whole window |
+| Ctrl and the mouse wheel, Ctrl and + or − | Make everything larger or smaller |
+| Ctrl and 0 | The normal size again |
 | F5 | Load everything again |
 
 Tab gets you everywhere else. A screen reader is told the numbers too, also those in the graph.
 
+### Making room
+
+Drag the bar between the list and the graph, or the one below the graph, to resize what is next to it. If you drag it far enough, that part disappears. It comes back when you drag the bar away from the edge again or click on it. If you type while the list is hidden, it comes back too, with the filter. A double-click on a bar brings back the usual sizes.
+
+### The compact window
+
+**Compact**, or F11, leaves only the five boxes and the graph, in a small window with a size and place of its own. It keeps showing the app that you had selected. Clicking and dragging on the graph work as usual. Right-click it to keep it **always on top**. The button that appears in the corner when you point at the window, or Esc, brings back the whole one.
+
+![The compact window](images/compact.png)
+
 ## Looking back
 
-Choose a range from one minute to seven days, then click on the graph or drag along it. The list, the details and the numbers all show that moment, until you press **Now**.
+Choose a range from one minute to seven days, then click on the graph or drag along it. The list, the details and the numbers all show that moment, and stand still. Right above the graph is which moment it is, next to **Back to now**, which lets everything go on.
 
 ![Dragging along the graph](images/look-back.gif)
 
@@ -41,7 +54,7 @@ A long range has fewer points than seconds: one for every four minutes in 24 hou
 
 ### Events
 
-Task Recorder notices by itself when something is out of the ordinary, and who did most of it. **Jump to** lists the latest of these events, and **All events** the rest. A click shows the moment when it was in full swing, with the culprit selected. **Clear** removes all events from the list. The history stays, and what happens after that is listed again.
+Task Recorder notices by itself when something is out of the ordinary, and who did most of it. The line below the buttons at the top lists the latest of these events, and **All events** the rest. A click shows the moment when it was in full swing, with the culprit selected. **Clear** removes all events from the list. The history stays, and what happens after that is listed again.
 
 ![Clicking on events](images/alerts.gif)
 
@@ -69,7 +82,24 @@ Trouble with memory also comes as a Windows notification, because there may stil
 - **Network speed that counts as 100%**: use the speed of your internet connection rather than that of the cable.
 - **Start recording when I sign in to Windows**: the same switch as in the setup program. Windows has one too, under **Startup apps**. If you turn it off there, it is off here as well.
 - **Install updates automatically**: on at first, see [below](#updating). The portable copy does not have it.
+- **Graph**, **Line thickness** and **Fill the area below the lines**: how the graph looks. **Smooth** draws curves, **Straight** straight lines from value to value, and **Steps** keeps each value until halfway to the next. You see the difference at once, and **Cancel** takes it back.
+- **Size of everything**: the same as Ctrl and the mouse wheel.
 - **Show network per Windows app**: Windows reveals this to administrators only. It asks for permission, and lasts until the recorder restarts.
+
+## What you can do with a row
+
+Right-click an app, a program or a process. What does not apply to it is left out.
+
+| | |
+|---|---|
+| **Stop…** | See [below](#stopping-something) |
+| **Set priority** | Who goes first when the processor is busy. A mark shows what it is now. Inside WSL this sets the *nice* value. |
+| **Set affinity…** | Which threads of the processor it may use |
+| **Open file location**, **Properties** | Of the program's file in Windows |
+| **Search online** | Opens your browser and searches Google for the name of the file, without its path |
+| **Copy command** | Of a process, as it was started |
+
+Priority and affinity apply to all processes that the row stands for at that moment. They last until those end. What such a process starts later inherits both, except that Windows does not pass on a priority above normal. Windows does not allow it for programs that run as administrator. "Realtime" is missing on purpose: it can keep the mouse, the keyboard and the disks from working.
 
 ## Stopping something
 
@@ -91,9 +121,9 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 
 ## Updating
 
-Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits, and looks again every ten minutes. `recorder.log` says when it has updated, and why it could not. It does not know about a proxy that is set in Windows, so behind one, update as described below.
+Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits: a line at the top says that a new version is ready, and it is installed as soon as you close the window. **Update now** in that line does it at once, and opens the window again. **Check for updates** in the settings looks without waiting for the six hours. `recorder.log` says when it has updated, and why it could not. It does not know about a proxy that is set in Windows, so behind one, update as described below.
 
-If you have turned that off under **Alerts and settings**, or do not want to wait, run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. Either way, your history, your settings and your choices stay as they are.
+If you have turned that off, **Check for updates** still works. You can also run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. Either way, your history, your settings and your choices stay as they are.
 
 With the portable zip:
 

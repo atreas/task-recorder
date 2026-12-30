@@ -8,13 +8,14 @@ using TaskRecorder.Theme;
 
 namespace TaskRecorder.Controls;
 
-/// <summary>A graph with a smooth line per metric, all on the same scale in percent.</summary>
+/// <summary>A graph with a line per metric, all on the same scale in percent.</summary>
 public sealed class UsageGraph : FlowingChart
 {
     private const double FooterHeight = 18;
     private const double Smallest = 60;
+    private const double Transparent = .17; // the area below a line, so that all five can be seen
 
-    private static readonly Pen[] Pens = [.. Metrics.All.Select(m => Palette.Pen(Palette.Of(m), 2))];
+    private Pen[] pens = [];
 
     /// <summary>The steps that <see cref="Percent"/> belongs to.</summary>
     public Series? Data { get; set; }
@@ -91,35 +92,24 @@ public sealed class UsageGraph : FlowingChart
         visible.Freeze();
         Frame.Clip = visible;
         using DrawingContext context = Lines.RenderOpen();
-        for (int m = Percent.Length - 1; m >= 0; m--) // CPU on top
+        if (pens.Length == 0 || pens[0].Thickness != Appearance.LineWidth)
         {
-            if (Shown[m])
+            pens = [.. Metrics.All.Select(m => Palette.Pen(Palette.Of(m), Appearance.LineWidth))];
+        }
+        int[] metrics = [.. Enumerable.Range(0, Percent.Length).Where(m => Shown[m]).Reverse()]; // CPU on top
+        List<Point>[][] lines = [.. metrics.Select(m => Stretches(Percent[m]).ToArray())];
+        if (Appearance.Filled) // all of them before the first line, or they would tint the lines
+        {
+            for (int i = 0; i < metrics.Length; i++)
             {
-                context.DrawGeometry(null, Pens[m], Curve(Percent[m]));
+                Brush area = Palette.Tint((Metric)metrics[i], Transparent);
+                context.DrawGeometry(area, null, Painting.Line(lines[i], Appearance.Style, Plot.Bottom));
             }
         }
-    }
-
-    private StreamGeometry Curve(float[] values)
-    {
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext context = geometry.Open())
+        for (int i = 0; i < metrics.Length; i++)
         {
-            foreach (List<Point> stretch in Stretches(values))
-            {
-                context.BeginFigure(stretch[0], isFilled: false, isClosed: false);
-                if (stretch.Count == 1)
-                {
-                    context.LineTo(new Point(stretch[0].X + .5, stretch[0].Y), true, true); // a dot
-                }
-                else
-                {
-                    context.PolyBezierTo(Painting.Smooth(stretch), true, true);
-                }
-            }
+            context.DrawGeometry(null, pens[metrics[i]], Painting.Line(lines[i], Appearance.Style, bottom: null));
         }
-        geometry.Freeze();
-        return geometry;
     }
 
     /// <summary>
@@ -132,6 +122,7 @@ public sealed class UsageGraph : FlowingChart
         const double Closest = 3.8; // pixels
         const long LongestHole = 3000; // ms
         const double Standout = .04; // of the scale
+        double inset = Math.Max(1, Appearance.LineWidth / 2); // or the line would be cut at the edges
         Series data = Data!;
         Rect plot = Plot;
         int join = Math.Max(1, (int)Math.Ceiling(Closest / (data.Step * PixelsPerMs)));
@@ -175,7 +166,7 @@ public sealed class UsageGraph : FlowingChart
             bool spike = highest - average > Top * Standout;
             double time = data.From + data.Step * (spike ? highestAt + .5 : (i + next) / 2.0);
             double part = Math.Max(0, Math.Min(1, (spike ? highest : average) / Top));
-            points.Add(new Point(plot.Right + (time - DrawnAt) * PixelsPerMs, plot.Bottom - 1 - part * (plot.Height - 2)));
+            points.Add(new Point(plot.Right + (time - DrawnAt) * PixelsPerMs, plot.Bottom - inset - part * (plot.Height - 2 * inset)));
         }
         if (points.Count > 0)
         {

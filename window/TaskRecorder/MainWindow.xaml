@@ -5,14 +5,10 @@
   xmlns:c="clr-namespace:TaskRecorder.Controls"
   xmlns:t="clr-namespace:TaskRecorder.Theme"
   xmlns:v="clr-namespace:TaskRecorder.Views"
-  Width="1400"
-  Height="940"
-  MinWidth="960"
-  MinHeight="680"
   Style="{StaticResource AnyWindow}"
   WindowStartupLocation="CenterScreen"
 >
-  <Grid Margin="16,12,16,8">
+  <Grid x:Name="Page" Margin="16,12,16,8" LayoutTransform="{DynamicResource Magnified}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -21,71 +17,132 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <DockPanel LastChildFill="False">
-      <c:ChoiceBar x:Name="SideChoice" />
-      <Button x:Name="SettingsButton" Margin="4,0,0,0" Content="Alerts and settings" DockPanel.Dock="Right" />
-      <c:SwitchButton
-        x:Name="ZoomButton"
-        Margin="8,0,0,0"
-        Content="Zoom graph"
-        DockPanel.Dock="Right"
-        ToolTip="Off: the scale always goes up to 100%. On: the scale fits the highest line shown."
-      />
-      <c:ChoiceBar x:Name="RangeChoice" DockPanel.Dock="Right" />
+    <DockPanel x:Name="Toolbar">
+      <c:ChoiceBar x:Name="SideChoice" VerticalAlignment="Top" />
+      <!-- When everything is magnified, it may take a second line. -->
+      <WrapPanel Margin="0,0,0,-4" HorizontalAlignment="Right">
+        <c:ChoiceBar x:Name="RangeChoice" Margin="0,0,4,4" />
+        <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
+          <c:SwitchButton
+            x:Name="ZoomButton"
+            Content="Zoom graph"
+            ToolTip="Off: the scale always goes up to 100%. On: the scale fits the highest line shown."
+          />
+          <Button
+            x:Name="CompactButton"
+            Margin="4,0,0,0"
+            Content="Compact"
+            ToolTip="Only the graph and the numbers above it, in a small window (F11)"
+          />
+          <Button x:Name="SettingsButton" Margin="4,0,0,0" Content="Alerts and settings" />
+        </StackPanel>
+      </WrapPanel>
     </DockPanel>
 
     <v:IncidentBar x:Name="Incidents" Grid.Row="1" Margin="0,8,0,0" />
 
-    <Border
-      x:Name="Trouble"
-      Grid.Row="2"
-      Margin="0,8,0,0"
-      Padding="12,8"
-      BorderBrush="{x:Static t:Palette.Danger}"
-      BorderThickness="1"
-      CornerRadius="5"
-      Visibility="Collapsed"
+    <StackPanel Grid.Row="2">
+      <Border
+        x:Name="Trouble"
+        Margin="0,8,0,0"
+        Padding="12,8"
+        BorderBrush="{x:Static t:Palette.Danger}"
+        BorderThickness="1"
+        CornerRadius="5"
+        Visibility="Collapsed"
+      >
+        <DockPanel>
+          <Button x:Name="StartButton" Margin="12,0,0,0" Content="Start recording" DockPanel.Dock="Right" />
+          <TextBlock x:Name="TroubleText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" TextWrapping="Wrap" />
+        </DockPanel>
+      </Border>
+      <Border
+        x:Name="News"
+        Margin="0,8,0,0"
+        Padding="12,6,6,6"
+        BorderBrush="{x:Static t:Palette.SelectedEdge}"
+        BorderThickness="1"
+        CornerRadius="5"
+        Visibility="Collapsed"
+      >
+        <DockPanel>
+          <Button
+            x:Name="UpdateButton"
+            Margin="12,0,0,0"
+            Content="Update now"
+            DockPanel.Dock="Right"
+            Style="{StaticResource PrimaryButton}"
+            ToolTip="This window closes for a moment and opens again."
+          />
+          <TextBlock x:Name="NewsText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+        </DockPanel>
+      </Border>
+    </StackPanel>
+
+    <c:SplitPanel
+      x:Name="ListSplit"
+      Grid.Row="3"
+      Margin="0,6,0,0"
+      BarName="Border between the list and the graph"
+      LeastFirst="540"
+      LeastSecond="360"
+      Orientation="Horizontal"
+      UsualShare="0.537"
     >
-      <DockPanel>
-        <Button x:Name="StartButton" Margin="12,0,0,0" Content="Start recording" DockPanel.Dock="Right" />
-        <TextBlock x:Name="TroubleText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" TextWrapping="Wrap" />
-      </DockPanel>
-    </Border>
-
-    <Grid Grid.Row="3" Margin="0,6,0,0">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="1.16*" MinWidth="560" />
-        <ColumnDefinition Width="10" />
-        <ColumnDefinition Width="1*" MinWidth="360" />
-      </Grid.ColumnDefinitions>
-
-      <Border Padding="10,8" Background="{x:Static t:Palette.Card}" CornerRadius="7">
+      <Border x:Name="ListCard" Padding="10,8" Background="{x:Static t:Palette.Card}" CornerRadius="7">
         <v:AppList x:Name="Apps" />
       </Border>
 
-      <GridSplitter Grid.Column="1" Width="10" HorizontalAlignment="Stretch" Background="Transparent" ResizeBehavior="PreviousAndNext" />
-
       <!-- The whole PC, or what is chosen in the list -->
-      <Border Grid.Column="2" Padding="14,10" Background="{x:Static t:Palette.Card}" CornerRadius="7">
+      <Border x:Name="SubjectCard" Padding="14,10" Background="{x:Static t:Palette.Card}" CornerRadius="7">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="1*" />
-            <RowDefinition Height="1*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
           </Grid.RowDefinitions>
-          <v:SubjectHeader x:Name="Header" />
-          <v:MetricBar x:Name="MetricBar" Grid.Row="1" Margin="0,8,-6,0" />
-          <!-- In front of what is below, because the box at the pointer may reach over it. -->
-          <v:GraphArea x:Name="Graph" Grid.Row="2" Margin="0,8,0,0" Panel.ZIndex="1" />
-          <Grid x:Name="Panes" Grid.Row="3" Margin="0,8,0,0">
-            <v:SystemDetails x:Name="SystemPane" />
-            <v:MemberList x:Name="MembersPane" Visibility="Collapsed" />
-            <v:ProcessDetails x:Name="ProcessPane" Visibility="Collapsed" />
-          </Grid>
+          <v:SubjectHeader x:Name="Header" Margin="0,0,0,8" />
+          <v:MetricBar x:Name="MetricBar" Grid.Row="1" Margin="0,0,-6,0" />
+          <v:MomentBar x:Name="MomentBar" Grid.Row="2" Margin="0,8,0,0" Panel.ZIndex="2" />
+          <c:SplitPanel
+            x:Name="GraphSplit"
+            Grid.Row="3"
+            Margin="0,8,0,0"
+            BarName="Border between the graph and the details"
+            LeastFirst="150"
+            LeastSecond="110"
+            Orientation="Vertical"
+          >
+            <!-- In front of what is below, because the box at the pointer may reach over it. -->
+            <v:GraphArea x:Name="Graph" Panel.ZIndex="2" />
+            <Grid x:Name="Panes">
+              <v:SystemDetails x:Name="SystemPane" />
+              <v:MemberList x:Name="MembersPane" Visibility="Collapsed" />
+              <v:ProcessDetails x:Name="ProcessPane" Visibility="Collapsed" />
+            </Grid>
+          </c:SplitPanel>
+          <Button
+            x:Name="FullButton"
+            Grid.Row="3"
+            Margin="0,12,4,0"
+            Padding="7,4,7,5"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Panel.ZIndex="3"
+            AutomationProperties.Name="Whole window"
+            Background="{x:Static t:Palette.Popup}"
+            ToolTip="Back to the whole window (Esc)"
+            Visibility="Collapsed"
+          >
+            <Path
+              Data="M 6,0.5 H 10.5 V 5 M 10.5,0.5 L 6.5,4.5 M 5,10.5 H 0.5 V 6 M 0.5,10.5 L 4.5,6.5"
+              Stroke="{x:Static t:Palette.Ink}"
+            />
+          </Button>
         </Grid>
       </Border>
-    </Grid>
+    </c:SplitPanel>
 
     <TextBlock
       x:Name="Footer"

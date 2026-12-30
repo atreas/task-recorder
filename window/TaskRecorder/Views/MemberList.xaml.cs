@@ -24,7 +24,7 @@ public partial class MemberList : UserControl
         InitializeComponent();
         rows = new RowList(List);
         rows.Selected += (_, row) => marked = row.Key;
-        RowMenu.AddTo(List, row => StopAsked?.Invoke(this, row.Key));
+        RowMenu.AddTo(List, key => TargetOf?.Invoke(key));
         List.PreviewMouseLeftButtonUp += (_, e) =>
         {
             if (e.OriginalSource.FindRow() != null)
@@ -45,7 +45,8 @@ public partial class MemberList : UserControl
     /// <summary>The user wants to see the details of the process with this key.</summary>
     public event EventHandler<string>? Opened;
 
-    public event EventHandler<string>? StopAsked;
+    /// <summary>Returns the process with a key, for its menu.</summary>
+    public Func<string, Target>? TargetOf { get; set; }
 
     public void Show(Scene scene)
     {

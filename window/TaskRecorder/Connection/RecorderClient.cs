@@ -17,6 +17,7 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
 {
     private const string KeyHeader = "X-Task-Recorder";
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PatienceWithInternet = TimeSpan.FromMinutes(11); // the recorder gives up a little earlier
 
     [DataContract]
     private sealed class Address
@@ -81,6 +82,17 @@ public sealed class RecorderClient(string folder) : IRecorder, IDisposable
     public Task TraceNetworkAsync() => PostAsync<Nothing, Nothing>("api/trace", new Nothing(), Timeout.InfiniteTimeSpan); // people take their time
 
     public Task<StopAnswer> StopAsync(StopRequest request) => PostAsync<StopRequest, StopAnswer>("api/stop", request, Patience);
+
+    public Task<TuneAnswer> TuneAsync(TuneRequest request) => PostAsync<TuneRequest, TuneAnswer>("api/tune", request, Patience);
+
+    public async Task<string?> LookForUpdateAsync()
+    {
+        UpdateAnswer answer = await PostAsync<UpdateRequest, UpdateAnswer>("api/update", new UpdateRequest(), PatienceWithInternet);
+        return string.IsNullOrEmpty(answer.Newer) ? null : answer.Newer;
+    }
+
+    public Task UpdateAsync() =>
+        PostAsync<UpdateRequest, UpdateAnswer>("api/update", new UpdateRequest { Install = true }, PatienceWithInternet);
 
     private static string Span(long from, long step, int steps, GroupMode mode) =>
         $"from={from}&step={step}&steps={steps}&mode={mode.Name()}";

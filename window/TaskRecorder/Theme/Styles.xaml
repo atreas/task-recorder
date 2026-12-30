@@ -4,6 +4,11 @@
   xmlns:sys="clr-namespace:System;assembly=mscorlib"
   xmlns:t="clr-namespace:TaskRecorder.Theme"
 >
+  <!-- Magnifier replaces these. -->
+  <sys:Double x:Key="Magnification">1</sys:Double>
+  <ScaleTransform x:Key="Magnified" ScaleX="1" ScaleY="1" />
+  <TextFormattingMode x:Key="MagnifiedText">Display</TextFormattingMode>
+
   <!-- Text. What has no style gets the color of whatever it is in. -->
   <Style x:Key="DimText" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{x:Static t:Palette.Dim}" />
@@ -11,6 +16,12 @@
   <Style x:Key="Heading" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
     <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style x:Key="SectionTitle" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="FontSize" Value="15" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
 
@@ -118,6 +129,8 @@
   <Style TargetType="ToolTip">
     <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
     <Setter Property="MaxWidth" Value="560" />
+    <Setter Property="LayoutTransform" Value="{DynamicResource Magnified}" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="{DynamicResource MagnifiedText}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToolTip">
@@ -136,6 +149,8 @@
   </Style>
   <Style TargetType="ContextMenu">
     <Setter Property="Foreground" Value="{x:Static t:Palette.Ink}" />
+    <Setter Property="LayoutTransform" Value="{DynamicResource Magnified}" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="{DynamicResource MagnifiedText}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
@@ -150,12 +165,117 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
-          <Border x:Name="face" Padding="12,6,28,6" Background="Transparent">
-            <ContentPresenter ContentSource="Header" />
+          <Border x:Name="face" Padding="0,6,12,6" Background="Transparent">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="26" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" MinWidth="16" />
+              </Grid.ColumnDefinitions>
+              <Path
+                x:Name="check"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Data="M 0,4 L 3.5,7.5 L 9.5,0.5"
+                Stroke="{x:Static t:Palette.Ink}"
+                StrokeThickness="1.6"
+                Visibility="Hidden"
+              />
+              <ContentPresenter Grid.Column="1" ContentSource="Header" />
+              <TextBlock Grid.Column="2" Margin="24,0,0,0" Style="{StaticResource DimText}" Text="{TemplateBinding InputGestureText}" />
+              <Path
+                x:Name="arrow"
+                Grid.Column="2"
+                Margin="16,0,0,0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Data="M 0,0 L 4,4 L 0,8"
+                Stroke="{x:Static t:Palette.Dim}"
+                StrokeThickness="1.4"
+                Visibility="Collapsed"
+              />
+              <Popup
+                x:Name="PART_Popup"
+                AllowsTransparency="True"
+                Focusable="False"
+                HorizontalOffset="12"
+                IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                Placement="Right"
+                PlacementTarget="{Binding ElementName=face}"
+                VerticalOffset="-4"
+              >
+                <Border
+                  Padding="3"
+                  Background="{x:Static t:Palette.Popup}"
+                  BorderBrush="{x:Static t:Palette.StrongEdge}"
+                  BorderThickness="1"
+                >
+                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                </Border>
+              </Popup>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True">
               <Setter TargetName="face" Property="Background" Value="{x:Static t:Palette.Selected}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="check" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="Role" Value="SubmenuHeader">
+              <Setter TargetName="arrow" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="face" Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Height="1" Margin="0,3" Background="{x:Static t:Palette.Edge}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- The bars of a SplitPanel -->
+  <Style x:Key="ColumnBar" TargetType="Thumb">
+    <Setter Property="Cursor" Value="SizeWE" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+    <Setter Property="ToolTip" Value="Drag to resize or to hide a side. Double-click for the usual size." />
+    <Setter Property="ToolTipService.InitialShowDelay" Value="900" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Grid Background="Transparent">
+            <Border x:Name="grip" Width="3" Height="44" Background="{x:Static t:Palette.Edge}" CornerRadius="1.5" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="grip" Property="Background" Value="{x:Static t:Palette.Focus}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="RowBar" BasedOn="{StaticResource ColumnBar}" TargetType="Thumb">
+    <Setter Property="Cursor" Value="SizeNS" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Grid Background="Transparent">
+            <Border x:Name="grip" Width="44" Height="3" Background="{x:Static t:Palette.Edge}" CornerRadius="1.5" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="grip" Property="Background" Value="{x:Static t:Palette.Focus}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -326,7 +446,8 @@
     <Setter Property="FontFamily" Value="Segoe UI" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="UseLayoutRounding" Value="True" />
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="{DynamicResource MagnifiedText}" />
+    <Setter Property="t:Magnifier.Scale" Value="{DynamicResource Magnification}" />
     <Setter Property="Icon" Value="/TaskRecorder;component/app.ico" />
   </Style>
   <Style x:Key="Dialog" BasedOn="{StaticResource AnyWindow}" TargetType="Window">

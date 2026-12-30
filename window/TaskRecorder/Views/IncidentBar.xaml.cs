@@ -6,7 +6,7 @@ using TaskRecorder.Model;
 
 namespace TaskRecorder.Views;
 
-/// <summary>The moments worth a look: now, and the last times that something was out of the ordinary.</summary>
+/// <summary>The last times that something was out of the ordinary.</summary>
 public partial class IncidentBar : UserControl
 {
     private Incident[] shown = [];
@@ -14,12 +14,9 @@ public partial class IncidentBar : UserControl
     public IncidentBar()
     {
         InitializeComponent();
-        NowButton.Switched += (_, _) => NowClicked?.Invoke(this, EventArgs.Empty);
         AllButton.Click += (_, _) => AllClicked?.Invoke(this, EventArgs.Empty);
         ClearButton.Click += (_, _) => Cleared?.Invoke(this, shown[0].Start);
     }
-
-    public event EventHandler? NowClicked;
 
     public event EventHandler? AllClicked;
 
@@ -30,9 +27,6 @@ public partial class IncidentBar : UserControl
 
     public void Show(Scene scene)
     {
-        NowButton.IsChecked = scene.Moment.IsNow;
-        Stamp.SetVisible(!scene.Moment.IsNow);
-        StampText.Text = scene.Moment.Stamp;
         if (scene.Status != null)
         {
             Show([.. (scene.Status.Incidents ?? []).OrderByDescending(i => i.Start)]);

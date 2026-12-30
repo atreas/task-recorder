@@ -23,11 +23,11 @@ public sealed class ThreadGrid : FlowingChart
 
     private static readonly TimeRange Visible = TimeRange.LastMinute;
 
-    private static readonly Pen Line = Palette.Pen(Palette.Of(Metric.Cpu), 1.4);
     private static readonly Brush Area = Palette.Tint(Metric.Cpu, .25);
     private static readonly Pen BoxEdge = Palette.Pen(Palette.StrongEdge, 1);
 
     private readonly DrawingVisual tip = new();
+    private Pen line = Palette.Pen(Palette.Of(Metric.Cpu), 1);
     private IReadOnlyList<ThreadTick> ticks = [];
     private int count = Environment.ProcessorCount;
     private int? over;
@@ -183,6 +183,12 @@ public sealed class ThreadGrid : FlowingChart
 
     private void DrawLines()
     {
+        const double Finer = .7; // than the lines of the large graph
+        double width = Appearance.LineWidth * Finer;
+        if (line.Thickness != width)
+        {
+            line = Palette.Pen(Palette.Of(Metric.Cpu), width);
+        }
         BeginLines(Cell(0).Width);
         Rect[] cells = [.. Enumerable.Range(0, count).Select(Cell)];
         var visible = new GeometryGroup { FillRule = FillRule.Nonzero };
@@ -199,36 +205,16 @@ public sealed class ThreadGrid : FlowingChart
             var reach = new RectangleGeometry(new Rect(cell.Left, cell.Top, cell.Width + ColumnGap, cell.Height));
             reach.Freeze();
             context.PushClip(reach);
-            foreach (List<Point> stretch in Stretches(i, cell))
-            {
-                if (stretch.Count > 1)
-                {
-                    context.DrawGeometry(Area, Line, Curve(stretch, cell.Bottom));
-                }
-            }
+            context.DrawGeometry(Area, line, Painting.Line(Stretches(i, cell).Where(s => s.Count > 1), Appearance.Style, cell.Bottom));
             context.Pop();
         }
-    }
-
-    private static StreamGeometry Curve(List<Point> points, double bottom)
-    {
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext context = geometry.Open())
-        {
-            context.BeginFigure(new Point(points[0].X, bottom), isFilled: true, isClosed: false);
-            context.LineTo(points[0], isStroked: false, isSmoothJoin: false);
-            context.PolyBezierTo(Painting.Smooth(points), isStroked: true, isSmoothJoin: true);
-            context.LineTo(new Point(points[points.Count - 1].X, bottom), isStroked: false, isSmoothJoin: false);
-        }
-        geometry.Freeze();
-        return geometry;
     }
 
     /// <summary>The points of a thread's line. Ticks closer than 3 pixels become one point.</summary>
     private IEnumerable<List<Point>> Stretches(int thread, Rect cell)
     {
         const double Closest = 3; // pixels
-        const double Inset = .7; // half the line, so that it is not cut at the edges
+        double inset = line.Thickness / 2; // or the line would be cut at the edges
         const long Second = 1000;
         long bundleLength = Second * Math.Max(1, (long)Math.Ceiling(Closest / (Second * PixelsPerMs)));
         var points = new List<Point>();
@@ -238,7 +224,7 @@ public sealed class ThreadGrid : FlowingChart
             if (bundle.Count > 0)
             {
                 double x = cell.Right + (bundle.Average(t => (t.Start + t.End) / 2.0) - DrawnAt) * PixelsPerMs;
-                points.Add(new Point(x, cell.Bottom - Inset - bundle.Average(t => t.Loads[thread]) / 100 * (cell.Height - 2 * Inset)));
+                points.Add(new Point(x, cell.Bottom - inset - bundle.Average(t => t.Loads[thread]) / 100 * (cell.Height - 2 * inset)));
                 bundle.Clear();
             }
         }

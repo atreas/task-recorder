@@ -3,7 +3,7 @@ using System.Runtime.Serialization;
 namespace TaskRecorder.Model;
 
 // What the recorder sends and takes, besides the tables. Its side of this is in
-// internal/recorder: api.go, live.go, settings.go, stop.go and threads.go.
+// internal/recorder: api.go, live.go, settings.go, stop.go, threads.go and tune.go.
 
 [DataContract]
 public sealed class Disk
@@ -232,6 +232,10 @@ public sealed class Status
     [DataMember(Name = "updates")]
     public bool? Updates { get; set; }
 
+    /// <summary>The new version that is installed as soon as the window is closed, or empty.</summary>
+    [DataMember(Name = "waiting")]
+    public string? Waiting { get; set; }
+
     [DataMember(Name = "traced")]
     public bool Traced { get; set; }
 
@@ -313,6 +317,72 @@ public sealed class StopAnswer
     /// <summary>The number of processes in the group that must not be stopped.</summary>
     [DataMember(Name = "kept")]
     public int Kept { get; set; }
+}
+
+/// <summary>Asks how the processor is shared out to a group. What is set here is changed first.</summary>
+[DataContract]
+public sealed class TuneRequest
+{
+    [DataMember(Name = "group")]
+    public string Group { get; set; } = "";
+
+    [DataMember(Name = "mode")]
+    public string Mode { get; set; } = "";
+
+    /// <summary>"high", "above", "normal", "below" or "low".</summary>
+    [DataMember(Name = "priority", EmitDefaultValue = false)]
+    public string? Priority { get; set; }
+
+    /// <summary>The threads of the processor that the group may run on, as bits.</summary>
+    [DataMember(Name = "threads", EmitDefaultValue = false)]
+    public ulong Threads { get; set; }
+}
+
+[DataContract]
+public sealed class TuneAnswer
+{
+    /// <summary>The number of processes that this is about.</summary>
+    [DataMember(Name = "count")]
+    public int Count { get; set; }
+
+    /// <summary>The number of processes in the group that must not be changed.</summary>
+    [DataMember(Name = "kept")]
+    public int Kept { get; set; }
+
+    /// <summary>The number of processes that could not be changed, or not even asked.</summary>
+    [DataMember(Name = "refused")]
+    public int Refused { get; set; }
+
+    /// <summary>Empty if they have different ones.</summary>
+    [DataMember(Name = "priority")]
+    public string? Priority { get; set; }
+
+    /// <summary>The threads that all of them may run on, as bits.</summary>
+    [DataMember(Name = "every")]
+    public ulong Every { get; set; }
+
+    /// <summary>The threads that at least one of them may run on.</summary>
+    [DataMember(Name = "any")]
+    public ulong Any { get; set; }
+
+    /// <summary>The number of threads that the processor has, or 0 if there are too many for the bits.</summary>
+    [DataMember(Name = "total")]
+    public int Total { get; set; }
+}
+
+[DataContract]
+public sealed class UpdateRequest
+{
+    [DataMember(Name = "install")]
+    public bool Install { get; set; }
+}
+
+[DataContract]
+public sealed class UpdateAnswer
+{
+    /// <summary>The version of a newer release, or empty.</summary>
+    [DataMember(Name = "newer")]
+    public string? Newer { get; set; }
 }
 
 /// <summary>For requests and answers that say nothing.</summary>

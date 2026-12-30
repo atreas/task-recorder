@@ -12,6 +12,7 @@ using System.Windows.Media;
 using TaskRecorder.Connection;
 using TaskRecorder.Controls;
 using TaskRecorder.Model;
+using TaskRecorder.Views;
 using Xunit;
 
 namespace TaskRecorder.Tests;
@@ -142,12 +143,12 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
             Ui.Press(Key.Left, cursor);
             Ui.Press(Key.Left, cursor);
 
-            Assert.False(window.Incidents.NowButton.IsChecked);
+            Assert.False(window.MomentBar.NowButton.IsChecked);
             Assert.StartsWith("Everything at ", window.Header.NameText.Text, StringComparison.Ordinal);
             var value = (IValueProvider)UIElementAutomationPeer.CreatePeerForElement(cursor).GetPattern(PatternInterface.Value);
-            Assert.StartsWith(window.Incidents.StampText.Text + ", CPU 8.0%, Anna 8.0%", value.Value, StringComparison.Ordinal);
+            Assert.StartsWith(window.MomentBar.StampText.Text + ", CPU 8.0%, Anna 8.0%", value.Value, StringComparison.Ordinal);
 
-            await Ui.PressAsync(window.Incidents.NowButton);
+            await Ui.PressAsync(window.MomentBar.NowButton);
             Assert.Equal("Everything", window.Header.NameText.Text);
         });
 
@@ -243,6 +244,169 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
         });
     }
 
+    // ---- its parts and its size
+
+    [Fact]
+    public Task Typing_brings_back_a_hidden_list() =>
+        WithWindowAsync(window =>
+        {
+            Thumb bar = window.ListSplit.Children.OfType<Thumb>().Single();
+            bar.RaiseEvent(new DragStartedEventArgs(0, 0));
+            bar.RaiseEvent(new DragDeltaEventArgs(-600, 0));
+            bar.RaiseEvent(new DragCompletedEventArgs(-600, 0, canceled: false));
+            Assert.False(window.Apps.IsVisible);
+            Assert.Equal(0, Look.Load(folder.Path).ListShare);
+
+            Ui.Type("ann", window.MetricBar);
+
+            Assert.True(window.Apps.IsVisible);
+            Assert.Equal(["Anna"], Apps(window));
+            Assert.Null(Look.Load(folder.Path).ListShare); // the usual one
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public async Task The_compact_window_only_has_the_numbers_and_the_graph()
+    {
+        await WithWindowAsync(async window =>
+        {
+            Size whole = window.RenderSize;
+            await Ui.PressAsync(window.CompactButton);
+            window.UpdateLayout();
+
+            UIElement[] gone =
+            [
+                window.Toolbar,
+                window.Incidents,
+                window.Header,
+                window.ListCard,
+                window.Panes,
+                window.MomentBar,
+                window.Footer,
+            ];
+            Assert.All(gone, part => Assert.False(part.IsVisible));
+            Assert.True(window.MetricBar.IsVisible && window.Graph.IsVisible);
+            Assert.True(window.ActualWidth < whole.Width && window.ActualHeight < whole.Height);
+
+            Ui.Press(Key.Left, window.Graph.Children.OfType<GraphCursor>().Single());
+            Assert.True(window.MomentBar.IsVisible);
+            Ui.Press(Key.Escape, window); // back to the present
+            await ui.WaitForAsync("the present", () => !window.MomentBar.IsVisible);
+            Assert.False(window.Toolbar.IsVisible);
+
+            Ui.Press(Key.Escape, window); // back to the whole window
+            window.UpdateLayout();
+            Assert.All(gone, part => Assert.True(part.IsVisible));
+            Assert.Equal(whole, window.RenderSize);
+
+            Ui.Press(Key.F11, window);
+        });
+
+        await WithWindowAsync(window =>
+        {
+            Assert.False(window.Toolbar.IsVisible); // it is still compact the next time
+            Ui.Press(Key.F11, window);
+            Assert.Equal(3, Apps(window).Count);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task The_mouse_wheel_makes_everything_larger() =>
+        WithWindowAsync(window =>
+        {
+            double Scale() => ((ScaleTransform)window.Page.LayoutTransform).ScaleX;
+            double least = window.MinWidth;
+            window.Turn(120);
+            Assert.Equal(1.1, Scale());
+            Assert.True(window.MinWidth > least);
+            window.Turn(60); // half a notch
+            Assert.Equal(1.1, Scale());
+            window.Turn(60);
+            Assert.Equal(1.25, Scale());
+            window.Turn(-120);
+            Assert.Equal(1.1, Scale());
+            Assert.Equal(1.1, Look.Load(folder.Path).Appearance.Scale);
+
+            Assert.True(window.Magnify(Key.D0));
+            Assert.Equal(1, Scale());
+            Assert.False(window.Magnify(Key.C));
+            return Task.CompletedTask;
+        });
+
+    // ---- the menu of a row
+
+    [Fact]
+    public Task A_row_has_the_actions_of_a_task_manager() =>
+        WithWindowAsync(window =>
+        {
+            Row row = Row(window, "Anna");
+            Assert.Equal(["Stop…", "–", "Set priority", "Set affinity…"], Entries(MenuOf(window, row)));
+
+            (row.WindowsFile, row.Command) = (@"C:\Apps\anna.exe", "anna.exe --run");
+            Assert.Equal(
+                ["Stop…", "–", "Set priority", "Set affinity…", "–", "Open file location", "Search online", "Copy command", "Properties"],
+                Entries(MenuOf(window, row))
+            );
+
+            Assert.Empty(MenuOf(window, Row(window, "Cache")).Items); // that is not a process
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task The_menu_knows_the_priority_and_changes_it() =>
+        WithWindowAsync(async window =>
+        {
+            var requests = new List<TuneRequest>();
+            recorder.Tune = request =>
+            {
+                requests.Add(request);
+                return new TuneAnswer { Count = 1, Priority = "below" };
+            };
+            MenuItem priority = MenuOf(window, Row(window, "Anna")).Items.OfType<MenuItem>().ElementAt(1);
+            MenuItem[] choices = [.. priority.Items.Cast<MenuItem>()];
+            Assert.Equal(["High", "Above normal", "Normal", "Below normal", "Low"], choices.Select(c => c.Header));
+
+            priority.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
+            await ui.WaitForAsync("the mark", () => choices.Any(c => c.IsChecked));
+            Assert.Equal("Below normal", choices.Single(c => c.IsChecked).Header);
+            Assert.Null(requests.Single().Priority); // it only asked
+
+            choices[4].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await ui.WaitForAsync("the change", () => requests.Count == 2);
+            Assert.Equal((Tables.Anna, "owner", "low"), (requests[1].Group, requests[1].Mode, requests[1].Priority));
+        });
+
+    // ---- a new version
+
+    [Fact]
+    public Task A_new_version_can_be_installed_at_once()
+    {
+        recorder.Status.Waiting = "9.9.9";
+        return WithWindowAsync(async window =>
+        {
+            Assert.True(window.News.IsVisible);
+            Assert.Equal("Version 9.9.9 is ready. It is installed when you close this window.", window.NewsText.Text);
+
+            await Ui.PressAsync(window.UpdateButton);
+
+            Assert.Contains("update", recorder.Asked);
+            Assert.False(window.UpdateButton.IsEnabled);
+        });
+    }
+
+    private static Row Row(MainWindow window, string name) => window.Apps.List.Items.Cast<Row>().Single(r => r.Name == name);
+
+    private ContextMenu MenuOf(MainWindow window, Row row)
+    {
+        var menu = new ContextMenu();
+        RowMenu.Fill(menu, row, key => new Target(recorder, window, key, GroupMode.Owner));
+        return menu;
+    }
+
+    private static IEnumerable<string> Entries(ContextMenu menu) =>
+        menu.Items.Cast<Control>().Select(c => c is MenuItem item ? (string)item.Header : "–");
+
     private static bool IsForThreads(SwitchButton button) => Ui.NameOf(button) == "Show each processor thread";
 
     private static List<string> Apps(MainWindow window) => [.. window.Apps.List.Items.Cast<Row>().Select(r => r.Name)];
@@ -265,7 +429,7 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
             Ui.ShowOutOfSight(window);
             try
             {
-                await ui.WaitForAsync("the apps", () => window.Apps.List.Items.Count > 0);
+                await ui.WaitForAsync("the first numbers", () => window.Header.NameText.Text.Length > 0);
                 await test(window);
             }
             finally
