@@ -102,7 +102,7 @@ func (u *Updater) rest(ctx context.Context, pause time.Duration) bool {
 // Waiting returns the version that will be installed when the program is not
 // in use any more, or "".
 func (u *Updater) Waiting() string {
-	if v := u.waiting.Load(); v != nil {
+	if v := u.waiting.Load(); v != nil && u.On() { // it can have been turned off since
 		return *v
 	}
 	return ""
@@ -144,10 +144,15 @@ func (u *Updater) check(ctx context.Context) (waiting string, err error) {
 // then on it waits to be installed, if that happens by itself.
 func (u *Updater) Look(ctx context.Context) (newer string, err error) {
 	newer, err = u.newer(ctx)
-	if err == nil && u.On() {
-		u.waiting.Store(&newer)
+	if err != nil {
+		return "", err
 	}
-	return newer, err
+	waiting := newer
+	if u.attempted(newer) {
+		waiting = "" // for now, only the person can start that again
+	}
+	u.waiting.Store(&waiting)
+	return newer, nil
 }
 
 // Now installs the latest release because the person has asked for it: also if

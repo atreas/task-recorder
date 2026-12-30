@@ -8,6 +8,7 @@ using TaskRecorder.Connection;
 using TaskRecorder.Controls;
 using TaskRecorder.Dialogs;
 using TaskRecorder.Model;
+using TaskRecorder.Theme;
 using TaskRecorder.Views;
 using Xunit;
 
@@ -305,6 +306,34 @@ public sealed class DialogTests : IDisposable
 
                 Assert.True(closed);
                 Assert.Equal((Tables.Anna, "owner", 0b1000ul), (requests.Last().Group, requests.Last().Mode, requests.Last().Threads));
+            }
+        );
+    }
+
+    [Fact]
+    public Task Magnified_dialogs_still_fit_on_the_screen()
+    {
+        recorder.Tune = _ => new TuneAnswer
+        {
+            Count = 1,
+            Every = ulong.MaxValue,
+            Any = ulong.MaxValue,
+            Total = 64,
+        };
+        return WithDialogAsync(
+            () => new AffinityDialog(new Target(recorder, new Window(), Tables.Anna, GroupMode.Owner)),
+            async dialog =>
+            {
+                Magnifier.Apply(2);
+                dialog.MaxHeight = 500; // as on a small screen
+                await ui.WaitForAsync("the threads", () => dialog.SetButton.IsVisible);
+                dialog.UpdateLayout();
+
+                Assert.True(dialog.ActualHeight <= 500);
+                var content = (FrameworkElement)dialog.Content;
+                double bottom = dialog.SetButton.TranslatePoint(new Point(0, dialog.SetButton.ActualHeight), content).Y;
+                Assert.True(bottom <= content.ActualHeight, $"{bottom} of {content.ActualHeight}");
+                Assert.True(dialog.Choice.ScrollableHeight > 0);
             }
         );
     }

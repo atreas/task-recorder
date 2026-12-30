@@ -7,9 +7,27 @@
   Style="{StaticResource Dialog}"
   WindowStartupLocation="CenterOwner"
 >
-  <StackPanel Width="520" Margin="20" LayoutTransform="{DynamicResource Magnified}">
-    <TextBlock x:Name="Question" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Heading}" TextWrapping="Wrap" />
-    <TextBlock x:Name="Explanation" Margin="0,2,0,8" Style="{StaticResource DimText}" TextWrapping="Wrap" />
+  <DockPanel Width="520" Margin="20" LayoutTransform="{DynamicResource Magnified}">
+    <TextBlock
+      x:Name="Question"
+      DockPanel.Dock="Top"
+      AutomationProperties.LiveSetting="Polite"
+      Style="{StaticResource Heading}"
+      TextWrapping="Wrap"
+    />
+    <TextBlock x:Name="Explanation" DockPanel.Dock="Top" Margin="0,2,0,8" Style="{StaticResource DimText}" TextWrapping="Wrap" />
+    <StackPanel Margin="0,16,0,0" HorizontalAlignment="Right" DockPanel.Dock="Bottom" Orientation="Horizontal">
+      <Button x:Name="CloseButton" Content="Close" IsCancel="True" IsDefault="True" />
+      <Button x:Name="StopButton" Margin="8,0,0,0" Content="Stop" Style="{StaticResource StopButton}" Visibility="Collapsed" />
+    </StackPanel>
+    <TextBlock
+      x:Name="Kept"
+      Margin="0,10,0,0"
+      DockPanel.Dock="Bottom"
+      Style="{StaticResource DimText}"
+      TextWrapping="Wrap"
+      Visibility="Collapsed"
+    />
     <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
       <ItemsControl x:Name="Processes" AutomationProperties.Name="Processes">
         <ItemsControl.ItemTemplate>
@@ -21,10 +39,5 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </ScrollViewer>
-    <TextBlock x:Name="Kept" Margin="0,10,0,0" Style="{StaticResource DimText}" TextWrapping="Wrap" Visibility="Collapsed" />
-    <StackPanel Margin="0,16,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
-      <Button x:Name="CloseButton" Content="Close" IsCancel="True" IsDefault="True" />
-      <Button x:Name="StopButton" Margin="8,0,0,0" Content="Stop" Style="{StaticResource StopButton}" Visibility="Collapsed" />
-    </StackPanel>
-  </StackPanel>
+  </DockPanel>
 </Window>

@@ -41,4 +41,12 @@ func TestTune(t *testing.T) {
 	if now, err := s.Tune(p, process.Tuning{}); err != nil || now.Priority != process.BelowNormal {
 		t.Errorf("another process changed it to %+v, %v", now, err)
 	}
+	c.Process.Kill() // it stays open until Wait
+	c.Process.Release()
+	for deadline := time.Now().Add(5 * time.Second); err == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		_, err = s.Tune(p, process.Tuning{})
+	}
+	if !errors.Is(err, ErrEnded) {
+		t.Errorf("after its end: %v", err)
+	}
 }

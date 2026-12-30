@@ -454,5 +454,7 @@
     <Setter Property="Background" Value="{x:Static t:Palette.Card}" />
     <Setter Property="ResizeMode" Value="NoResize" />
     <Setter Property="ShowInTaskbar" Value="False" />
+    <!-- Magnified, a dialog can need more than there is. Its middle scrolls then. -->
+    <Setter Property="MaxHeight" Value="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height, Mode=OneTime}" />
   </Style>
 </ResourceDictionary>

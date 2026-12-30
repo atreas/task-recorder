@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using TaskRecorder.Theme;
 using TaskRecorder.Views;
 
@@ -136,18 +137,27 @@ public partial class MainWindow
         };
         var whole = new MenuItem { Header = "Back to the whole window", InputGestureText = "Esc" };
         whole.Click += (_, _) => SwitchCompact();
+        var update = new MenuItem();
+        update.Click += async (_, _) => await UpdateAsync();
         var menu = new ContextMenu();
         menu.Items.Add(onTop);
         menu.Items.Add(whole);
-        menu.Opened += (_, _) => onTop.IsChecked = look.OnTop;
+        menu.Items.Add(update);
+        menu.Opened += (_, _) =>
+        {
+            onTop.IsChecked = look.OnTop;
+            update.Header = $"Update to version {Waiting} now";
+            update.SetVisible(Waiting != null && UpdateButton.IsEnabled);
+        };
         return menu;
     }
 
-    /// <summary>Without its header, the small window has to say elsewhere what the graph is about.</summary>
+    /// <summary>The small window has no other place to say what the graph is about, and that there is a new version.</summary>
     private void ShowTitle(Scene scene)
     {
         title ??= Title;
-        Title = look.Compact && scene.Row != null ? $"{Header.NameText.Text} – {title}" : title;
+        string name = look.Compact && scene.Row != null ? $"{Header.NameText.Text} – {title}" : title;
+        Title = look.Compact && Waiting != null ? $"{name} (version {Waiting} is ready)" : name;
     }
 
     // ---- where the window is
@@ -201,23 +211,24 @@ public partial class MainWindow
             return;
         }
         (Width, Height) = (Math.Min(Width, screen.Width - Spare), Math.Min(Height, screen.Height - Spare));
+        if (IsLoaded && Native.WorkAreaOf(this) is { } area) // it was smaller, perhaps in a corner
+        {
+            (Width, Height) = (Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            Left = Math.Max(area.Left, Math.Min(Left, area.Right - Width));
+            Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
+        }
     }
 
     /// <summary>Whether somebody could get hold of the title bar of a window there.</summary>
-    private static bool IsOnScreen(Rect place)
+    private bool IsOnScreen(Rect place)
     {
-        const double Enough = 60;
-        var screens = new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight
-        );
-        return !place.IsEmpty
-            && place.Top >= screens.Top
-            && place.Top + Enough <= screens.Bottom
-            && place.Left + Enough <= screens.Right
-            && place.Right - Enough >= screens.Left;
+        const double Side = 60;
+        const double Bar = 20;
+        return place.Width > 2 * Side
+            && Native.IsOnMonitor(
+                new Rect(place.Left + Side, place.Top + Bar / 2, place.Width - 2 * Side, Bar),
+                VisualTreeHelper.GetDpi(this).DpiScaleX
+            );
     }
 
     /// <summary>What is magnified needs more room, if the screen has it.</summary>

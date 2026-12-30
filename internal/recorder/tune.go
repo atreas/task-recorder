@@ -11,6 +11,7 @@ import (
 	"github.com/atreas/task-recorder/internal/agentproto"
 	"github.com/atreas/task-recorder/internal/history"
 	"github.com/atreas/task-recorder/internal/process"
+	"github.com/atreas/task-recorder/internal/winsample"
 )
 
 // tuneRequest asks how the processor is shared out to a group, and may change
@@ -114,6 +115,9 @@ func (r *Recorder) askToTune(q tuneRequest, x *tuneAnswer) (answers <-chan agent
 			continue
 		}
 		now, err := r.cfg.Windows.Tune(p, process.Tuning{Priority: q.Priority, Threads: q.Threads})
+		if errors.Is(err, winsample.ErrEnded) {
+			continue // since the last sample
+		}
 		if err != nil {
 			log.Printf("tune %s, PID %d: %v", p.Name, p.PID, err)
 			x.Refused++

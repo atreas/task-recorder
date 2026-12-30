@@ -395,6 +395,43 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
         });
     }
 
+    [Fact]
+    public Task The_compact_window_says_in_its_title_that_there_is_a_new_version()
+    {
+        recorder.Status.Waiting = "9.9.9";
+        return WithWindowAsync(window =>
+        {
+            Ui.Press(Key.F11, window);
+            Assert.False(window.News.IsVisible);
+            Assert.EndsWith(" (version 9.9.9 is ready)", window.Title, StringComparison.Ordinal);
+            Ui.Press(Key.F11, window);
+            Assert.DoesNotContain("9.9.9", window.Title, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task The_compact_window_leaves_the_filter_alone() =>
+        WithWindowAsync(window =>
+        {
+            Ui.Type("ann", window);
+            Ui.Press(Key.F11, window);
+            Ui.Press(Key.Back, window);
+            Ui.Press(Key.F11, window);
+            Assert.Equal("ann", window.Apps.FilterBox.Text);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task What_no_monitor_shows_is_not_on_the_screen() =>
+        ui.RunAsync(() =>
+        {
+            Rect screen = SystemParameters.WorkArea;
+            Assert.True(Native.IsOnMonitor(new Rect(screen.Left + 10, screen.Top + 10, 100, 20), 1));
+            Assert.False(Native.IsOnMonitor(new Rect(-20_000, -20_000, 100, 20), 1));
+            return Task.CompletedTask;
+        });
+
     private static Row Row(MainWindow window, string name) => window.Apps.List.Items.Cast<Row>().Single(r => r.Name == name);
 
     private ContextMenu MenuOf(MainWindow window, Row row)

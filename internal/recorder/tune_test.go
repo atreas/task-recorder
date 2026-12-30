@@ -12,6 +12,7 @@ import (
 
 	"github.com/atreas/task-recorder/internal/agentproto"
 	"github.com/atreas/task-recorder/internal/process"
+	"github.com/atreas/task-recorder/internal/winsample"
 )
 
 func TestTuningWindows(t *testing.T) {
@@ -48,6 +49,10 @@ func TestTuningWindows(t *testing.T) {
 	pc.refuses = errors.New("access denied")
 	if x, want := tune(tuneRequest{Priority: process.Low}), (tuneAnswer{Refused: 2}); x != want {
 		t.Errorf("refused %+v, want %+v", x, want)
+	}
+	pc.refuses = winsample.ErrEnded
+	if x, want := tune(tuneRequest{Priority: process.Low}), (tuneAnswer{}); x != want {
+		t.Errorf("ended %+v, want %+v", x, want)
 	}
 	for _, in := range []tuneRequest{{}, {Group: group, Priority: process.Realtime}, {Group: group, Priority: "highest"}} {
 		if w := post(r, "/api/tune", in); w.Code != http.StatusBadRequest {

@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 // Windows looks for DLLs next to the program first; these all belong to it.
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -29,6 +30,36 @@ internal static class Native
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShellExecuteExW(ref ShellOrder order);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromRect(ref Edges area, uint otherwise);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint otherwise);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo info);
+
+    /// <summary>RECT, in pixels.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Edges
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    /// <summary>MONITORINFO.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Edges All;
+        public Edges Work;
+        public uint Flags;
+    }
 
     /// <summary>SHELLEXECUTEINFOW.</summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -65,6 +96,35 @@ internal static class Native
                 _ = DwmSetWindowAttribute(handle, DarkModeBefore2004, ref on, sizeof(int));
             }
         };
+    }
+
+    /// <summary>Whether a monitor shows any of an area. Not all that lies between two monitors is on one.</summary>
+    /// <param name="area">In the units of WPF.</param>
+    /// <param name="pixels">So many pixels a unit has.</param>
+    public static bool IsOnMonitor(Rect area, double pixels)
+    {
+        var edges = new Edges
+        {
+            Left = (int)(area.Left * pixels),
+            Top = (int)(area.Top * pixels),
+            Right = (int)(area.Right * pixels),
+            Bottom = (int)(area.Bottom * pixels),
+        };
+        return MonitorFromRect(ref edges, otherwise: 0) != IntPtr.Zero;
+    }
+
+    /// <summary>The part of the monitor with a window that the taskbar leaves free, or null if the window is on none.</summary>
+    public static Rect? WorkAreaOf(Window window)
+    {
+        IntPtr monitor = MonitorFromWindow(new WindowInteropHelper(window).Handle, otherwise: 0);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == IntPtr.Zero || !GetMonitorInfoW(monitor, ref info))
+        {
+            return null;
+        }
+        double pixels = VisualTreeHelper.GetDpi(window).DpiScaleX;
+        Edges work = info.Work;
+        return new Rect(work.Left / pixels, work.Top / pixels, (work.Right - work.Left) / pixels, (work.Bottom - work.Top) / pixels);
     }
 
     /// <summary>Lets the next process that wants to come to the front do so, if this one may.</summary>

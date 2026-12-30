@@ -26,7 +26,7 @@
 | Enter, in the list of processes | Show the details of the selected one |
 | Left, Right, Page Up, Page Down, on the graph | Move through time |
 | Menu key, on a row | The same as a right-click |
-| Esc | One step back: clears the filter, then leaves the process, then the app, then returns to now, and in the compact window then to the whole one |
+| Esc | One step back: clears the filter, then leaves the process, then the app, then returns to now. In the compact window: returns to now, then to the whole window |
 | F11 | Switch between the compact and the whole window |
 | Ctrl and the mouse wheel, Ctrl and + or − | Make everything larger or smaller |
 | Ctrl and 0 | The normal size again |
@@ -121,7 +121,7 @@ Select an app and choose **Stop group…**, or one process and choose **Stop…*
 
 ## Updating
 
-Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits: a line at the top says that a new version is ready, and it is installed as soon as you close the window. **Update now** in that line does it at once, and opens the window again. **Check for updates** in the settings looks without waiting for the six hours. `recorder.log` says when it has updated, and why it could not. It does not know about a proxy that is set in Windows, so behind one, update as described below.
+Task Recorder looks for a new version one minute after it starts and every six hours from then on. It installs it without a window or a question, which interrupts the recording for a few seconds. While its window is open it waits: a line at the top says that a new version is ready, and it is installed as soon as you close the window. **Update now** in that line does it at once, and opens the window again. The compact window says it in its title, and has the update in its right-click menu. **Check for updates** in the settings looks without waiting for the six hours. `recorder.log` says when it has updated, and why it could not. It does not know about a proxy that is set in Windows, so behind one, update as described below.
 
 If you have turned that off, **Check for updates** still works. You can also run the setup program of the [latest release](https://github.com/atreas/task-recorder/releases/latest), or the command from the [README](../README.md#install), again. Either way, your history, your settings and your choices stay as they are.
 
