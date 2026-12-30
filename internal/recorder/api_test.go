@@ -132,7 +132,7 @@ func TestChangingUpdates(t *testing.T) {
 	if w := post(r, "/api/settings", map[string]any{"updates": true}); w.Code != http.StatusBadRequest {
 		t.Errorf("%d %s for a copy that cannot be updated", w.Code, w.Body)
 	}
-	r.cfg.Updates = &fakeSwitch{on: true}
+	r.cfg.Updates = &fakeUpdates{fakeSwitch: fakeSwitch{on: true}}
 	if w := post(r, "/api/settings", map[string]any{"updates": false}); w.Code != http.StatusOK || r.cfg.Updates.On() || r.cfg.Startup.On() {
 		t.Errorf("%d %s, updates %v, starts %v", w.Code, w.Body, r.cfg.Updates.On(), r.cfg.Startup.On())
 	}

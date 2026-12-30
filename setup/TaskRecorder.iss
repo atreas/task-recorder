@@ -8,6 +8,7 @@
 ;                                   itself; "!startup" or "!updates" for not
 ;   /DIR="x:\folder"                another folder
 ;   /SELF=yes                       the recorder updates itself
+;   /REOPEN=yes                     and its window was open
 
 #ifndef Version
   #error Please use "build.ps1 -Package"
@@ -110,6 +111,7 @@ Root: HKCU; Subkey: "{#SettingsKey}"; ValueName: "{#UpdatesName}"; ValueType: dw
 ; keeps the rights it had, and nobody sees anything.
 Filename: "{app}\{#Recorder}"; Parameters: "--background"; Flags: nowait; Check: KeepsRights
 Filename: "{win}\explorer.exe"; Parameters: """{app}\{#Recorder}"""; Flags: nowait; Check: not KeepsRights
+Filename: "{app}\{#Window}"; Flags: nowait; Check: ShouldReopen
 Filename: "{app}\{#Window}"; Description: "Open {#Name}"; Flags: postinstall nowait skipifsilent; Check: not IsAdmin
 
 [Code]
@@ -131,6 +133,11 @@ end;
 function KeepsRights: Boolean;
 begin
   Result := not IsAdmin or (ExpandConstant('{param:SELF|no}') = 'yes');
+end;
+
+function ShouldReopen: Boolean;
+begin
+  Result := ExpandConstant('{param:REOPEN|no}') = 'yes';
 end;
 
 { True until someone turns it off. }

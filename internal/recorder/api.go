@@ -99,6 +99,8 @@ func (r *Recorder) routes() http.Handler {
 	m.HandleFunc("POST /api/settings", r.serveSettings)
 	m.HandleFunc("POST /api/clear", r.serveClear)
 	m.HandleFunc("POST /api/stop", r.serveStop)
+	m.HandleFunc("POST /api/tune", r.serveTune)
+	m.HandleFunc("POST /api/update", r.serveUpdate)
 	m.HandleFunc("POST /api/trace", r.serveTrace)
 	m.HandleFunc("POST /api/network", r.serveNetwork)
 	return m
@@ -178,6 +180,7 @@ type status struct {
 	Autostart bool     `json:"autostart"`
 	Version   string   `json:"version"`
 	Updates   *bool    `json:"updates"` // null if this copy cannot be updated
+	Waiting   string   `json:"waiting"` // the version that is installed once the window is closed, or ""
 	Traced    bool     `json:"traced"`
 	Bytes     int64    `json:"bytes"`
 	Oldest    int64    `json:"oldest"`
@@ -187,7 +190,7 @@ func (r *Recorder) serveStatus(w http.ResponseWriter, _ *http.Request) {
 	s := status{Distros: []string{}, Events: []Event{}, Autostart: r.cfg.Startup.On(), Version: r.cfg.Version}
 	if r.cfg.Updates != nil {
 		on := r.cfg.Updates.On()
-		s.Updates = &on
+		s.Updates, s.Waiting = &on, r.cfg.Updates.Waiting()
 	}
 	s.Bytes, s.Oldest = r.store.Usage()
 	r.mu.Lock()
@@ -260,6 +263,39 @@ func (r *Recorder) serveSettings(w http.ResponseWriter, q *http.Request) {
 		}
 	}
 	reply(w, struct{}{})
+}
+
+// serveUpdate looks for a new release, and installs it if the person wants that
+// now. By then, the setup program is about to end this one and its window.
+func (r *Recorder) serveUpdate(w http.ResponseWriter, q *http.Request) {
+	const patience = 10 * time.Minute // it may have to be downloaded
+	var in struct {
+		Install bool `json:"install"`
+	}
+	if !accept(w, q, &in) {
+		return
+	}
+	if r.cfg.Updates == nil {
+		http.Error(w, "this copy cannot update itself", http.StatusBadRequest)
+		return
+	}
+	// The request loses its own context after ReadTimeout.
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	var out struct {
+		Newer string `json:"newer"` // or "" if this is the latest
+	}
+	var err error
+	if in.Install {
+		err = r.cfg.Updates.Install(ctx)
+	} else {
+		out.Newer, err = r.cfg.Updates.Look(ctx)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	reply(w, out)
 }
 
 func (r *Recorder) change(s Settings) error {

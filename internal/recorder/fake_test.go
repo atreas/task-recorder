@@ -3,6 +3,8 @@
 package recorder
 
 import (
+	"cmp"
+	"context"
 	"testing"
 	"time"
 
@@ -24,7 +26,8 @@ type fakePC struct {
 	sampled     bool
 	network     map[uint32]uint64
 	stopped     []uint32
-	refuses     error // to stop anything
+	tuned       map[uint32]process.Tuning
+	refuses     error // to stop or tune anything
 }
 
 func (f *fakePC) Sample(time.Time) *winsample.Sample {
@@ -54,6 +57,20 @@ func (f *fakePC) Stop(p *process.Proc) error {
 	return f.refuses
 }
 
+func (f *fakePC) Tune(p *process.Proc, change process.Tuning) (process.Tuning, error) {
+	if f.refuses != nil {
+		return process.Tuning{}, f.refuses
+	}
+	now, ok := f.tuned[p.PID]
+	if !ok {
+		now = process.Tuning{Priority: process.Normal, Threads: 1<<10 - 1}
+	}
+	now.Priority = cmp.Or(change.Priority, now.Priority)
+	now.Threads = cmp.Or(change.Threads, now.Threads)
+	f.tuned[p.PID] = now
+	return now, nil
+}
+
 // start adds a process that uses some memory.
 func (f *fakePC) start(pid uint32, name string, mb uint64) *process.Proc {
 	p := &process.Proc{Source: history.Windows, StartKey: uint64(pid), WinSession: 1}
@@ -68,9 +85,25 @@ type fakeSwitch struct{ on bool }
 func (s *fakeSwitch) On() bool          { return s.on }
 func (s *fakeSwitch) Set(on bool) error { s.on = on; return nil }
 
+type fakeUpdates struct {
+	fakeSwitch
+	waiting   string
+	installed bool
+	err       error
+}
+
+func (u *fakeUpdates) Waiting() string                      { return u.waiting }
+func (u *fakeUpdates) Look(context.Context) (string, error) { return u.waiting, u.err }
+
+func (u *fakeUpdates) Install(context.Context) error {
+	u.installed = u.err == nil
+	return u.err
+}
+
 // fakeAgent takes commands until it is full.
 type fakeAgent struct {
 	commands []string
+	answer   func(command string) // may be nil
 	full     bool
 	closed   chan struct{}
 }
@@ -80,6 +113,9 @@ func newFakeAgent() *fakeAgent { return &fakeAgent{closed: make(chan struct{}, 9
 func (a *fakeAgent) Send(command string) bool {
 	if !a.full {
 		a.commands = append(a.commands, command)
+		if a.answer != nil {
+			a.answer(command)
+		}
 	}
 	return !a.full
 }
@@ -95,7 +131,7 @@ func (a *fakeAgent) Close() error {
 // newTest returns a recorder that watches a fake PC.
 func newTest(t *testing.T) (*Recorder, *fakePC) {
 	t.Helper()
-	pc := &fakePC{procs: map[uint32]*process.Proc{}}
+	pc := &fakePC{procs: map[uint32]*process.Proc{}, tuned: map[uint32]process.Tuning{}}
 	return open(t, t.TempDir(), pc), pc
 }
 

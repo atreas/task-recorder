@@ -36,6 +36,7 @@ type World struct {
 	windows  side
 	wsl      side
 	procs    map[uint32]*process.Proc // on Windows
+	tuned    tunings
 	diskBusy float64
 	cpu      float64 // of the whole PC, 0 to 1
 	gpu      float64
@@ -48,7 +49,7 @@ type World struct {
 
 // NewWorld makes a PC whose past ends now.
 func NewWorld(now time.Time) *World {
-	w := &World{now: now, start: now.Add(-past), procs: map[uint32]*process.Proc{}}
+	w := &World{now: now, start: now.Add(-past), procs: map[uint32]*process.Proc{}, tuned: tunings{}}
 	w.booted = w.start.Add(-time.Hour)
 	w.windows = side{programs: windowsPrograms(), running: map[uint32]bool{}, at: w.start}
 	w.wsl = side{programs: wslPrograms(), running: map[uint32]bool{}, at: w.start}
@@ -227,9 +228,13 @@ func (s *side) stop(pid uint32) {
 
 // ---- WSL
 
-// Send takes the commands that would go to the agent. Only stopping matters.
+// Send takes the commands that would go to the agent. Only those that are about
+// processes matter.
 func (w *World) Send(command string) bool {
 	f := strings.Fields(command)
+	if len(f) > 3 && f[0] == agentproto.CmdTune {
+		go w.distro.Receive(w.tuneLinux(f), time.Now()) // the recorder is busy sending
+	}
 	if len(f) < 2 || f[0] != agentproto.CmdStop {
 		return true
 	}
@@ -241,6 +246,62 @@ func (w *World) Send(command string) bool {
 	defer w.mu.Unlock()
 	w.wsl.stop(uint32(pid))
 	return true
+}
+
+// Tune changes how the made-up processor is shared out, which makes no
+// difference to what a program does.
+func (w *World) Tune(p *process.Proc, change process.Tuning) (process.Tuning, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.tuned.change(p.PID, change), nil
+}
+
+// tunings are what was changed, by PID.
+type tunings map[uint32]process.Tuning
+
+func (t tunings) change(pid uint32, change process.Tuning) process.Tuning {
+	now, ok := t[pid]
+	if !ok {
+		now = process.Tuning{Priority: process.Normal, Threads: 1<<threads - 1}
+	}
+	if change.Priority != "" {
+		now.Priority = change.Priority
+	}
+	if change.Threads != 0 {
+		now.Threads = change.Threads
+	}
+	t[pid] = now
+	return now
+}
+
+// tuneLinux answers agentproto.Tune.
+func (w *World) tuneLinux(f []string) agentproto.Tuned {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var change process.Tuning
+	request, _ := strconv.ParseUint(f[1], 10, 64)
+	if nice, err := strconv.Atoi(f[2]); err == nil {
+		change.Priority = process.OfNice(nice)
+	}
+	change.Threads, _ = strconv.ParseUint(f[3], 10, 64) // 0 if it is to stay the same
+	x := agentproto.Tuned{Request: request, Threads: threads}
+	for _, target := range f[4:] {
+		id, _, _ := strings.Cut(target, ":")
+		pid, err := strconv.ParseUint(id, 10, 32)
+		if err != nil {
+			continue
+		}
+		now := w.tuned.change(uint32(pid), change)
+		nice, _ := now.Priority.Nice()
+		if x.Count == 0 {
+			x.Nicest, x.Rudest, x.Every = nice, nice, now.Threads
+		}
+		x.Nicest, x.Rudest = max(x.Nicest, nice), min(x.Rudest, nice)
+		x.Every &= now.Threads
+		x.Any |= now.Threads
+		x.Count++
+	}
+	return x
 }
 
 // Close is part of recorder.Commands.

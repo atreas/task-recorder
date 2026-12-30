@@ -15,19 +15,11 @@ var ErrEnded = errors.New("the process has already ended")
 
 // Stop ends a process at once, like Task Manager does.
 func (s *Sampler) Stop(p *process.Proc) error {
-	const terminate, queryLimited, exitCode = 0x0001, 0x1000, 1
-	h, err := syscall.OpenProcess(terminate|queryLimited, false, p.PID)
+	const terminate, exitCode = 0x0001, 1
+	h, err := openSame(p, terminate)
 	if err != nil {
 		return err
 	}
 	defer winapi.CloseHandle(h)
-	// The open handle keeps the PID from being reused after this check.
-	var created, ended, kernel, user syscall.Filetime
-	if err := syscall.GetProcessTimes(h, &created, &ended, &kernel, &user); err != nil {
-		return err
-	}
-	if uint64(created.HighDateTime)<<32|uint64(created.LowDateTime) != p.StartKey {
-		return ErrEnded
-	}
 	return syscall.TerminateProcess(h, exitCode)
 }

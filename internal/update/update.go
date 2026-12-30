@@ -20,6 +20,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atreas/task-recorder/internal/winapi"
@@ -32,7 +34,7 @@ const (
 	afterStart = time.Minute // or it would add to the load of signing in
 	usually    = 6 * time.Hour
 	afterError = 30 * time.Minute // often there is no connection yet
-	whileInUse = 10 * time.Minute
+	whileInUse = 3 * time.Second  // between looks whether it still is
 	// An update that fails would interrupt the recording each time.
 	betweenAttempts = 24 * time.Hour
 
@@ -48,27 +50,24 @@ type Updater struct {
 	Dir      string // of the recorder
 	On       func() bool
 	InUse    func() bool // the person would notice an update now
-	// Install starts the setup program, which ends this one.
-	Install func(setup, log string) error
+	// Install starts the setup program, which ends this one. With reopen it opens
+	// the window afterwards.
+	Install func(setup, log string, reopen bool) error
+
+	busy    sync.Mutex // guards the files in Dir
+	waiting atomic.Pointer[string]
+	web     http.RoundTripper // nil is the real one
 }
 
 // Run looks for updates until ctx ends.
 func (u *Updater) Run(ctx context.Context) {
 	last := ""
-	for pause := afterStart; ; {
-		select {
-		case <-time.After(pause):
-		case <-ctx.Done():
-			return
-		}
+	for pause := afterStart; u.rest(ctx, pause); {
 		waiting, err := u.check(ctx)
-		switch {
-		case err != nil:
+		u.waiting.Store(&waiting)
+		pause = usually
+		if err != nil {
 			pause = afterError
-		case waiting:
-			pause = whileInUse
-		default:
-			pause = usually
 		}
 		// A PC can be offline for days, which is worth one line.
 		if err == nil {
@@ -80,51 +79,126 @@ func (u *Updater) Run(ctx context.Context) {
 	}
 }
 
-// check installs the latest release if it is newer. It returns true if that
-// has to wait because the program is in use.
-func (u *Updater) check(ctx context.Context) (waiting bool, err error) {
-	folder := filepath.Join(u.Dir, "update")
-	if err := os.RemoveAll(folder); err != nil { // what the last update has left
-		return false, err
+// rest returns after the pause, or already when an update no longer has to
+// wait. It returns false if ctx has ended.
+func (u *Updater) rest(ctx context.Context, pause time.Duration) bool {
+	end := time.After(pause)
+	look := time.NewTicker(whileInUse)
+	defer look.Stop()
+	for {
+		select {
+		case <-end:
+			return true
+		case <-look.C:
+			if u.Waiting() != "" && !u.InUse() {
+				return true
+			}
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// Waiting returns the version that will be installed when the program is not
+// in use any more, or "".
+func (u *Updater) Waiting() string {
+	if v := u.waiting.Load(); v != nil {
+		return *v
+	}
+	return ""
+}
+
+// check installs the latest release if it is newer. If that has to wait because
+// the program is in use, it returns the version.
+func (u *Updater) check(ctx context.Context) (waiting string, err error) {
+	u.busy.Lock()
+	defer u.busy.Unlock()
+	if err := u.cleanUp(); err != nil {
+		return "", err
 	}
 	if !u.On() {
-		return false, nil
+		return "", nil
 	}
-	latest, err := u.latest(ctx)
-	if err != nil {
-		return false, err
-	}
-	if !newer(latest, u.Version) || u.attempted(latest) {
-		return false, nil
+	latest, err := u.newer(ctx)
+	if err != nil || latest == "" || u.attempted(latest) {
+		return "", err
 	}
 	if u.InUse() {
-		return true, nil
+		return latest, nil
 	}
-	if err := os.Mkdir(folder, 0o700); err != nil {
-		return false, err
-	}
-	setup, err := u.download(ctx, latest, folder)
+	setup, err := u.download(ctx, latest)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer setup.Close() // until it runs, nobody can replace it
 	if !u.On() {
-		return false, nil
+		return "", nil
 	}
 	if u.InUse() {
-		return true, nil
+		return latest, nil
 	}
-	if err := u.attempt(latest); err != nil {
-		return false, err
+	return "", u.start(setup, latest, false)
+}
+
+// Look returns the version of the latest release if it is newer, or "". From
+// then on it waits to be installed, if that happens by itself.
+func (u *Updater) Look(ctx context.Context) (newer string, err error) {
+	newer, err = u.newer(ctx)
+	if err == nil && u.On() {
+		u.waiting.Store(&newer)
 	}
-	log.Printf("updating from %s to %s", u.Version, latest)
-	return false, u.Install(setup.Name(), filepath.Join(u.Dir, "update.log"))
+	return newer, err
+}
+
+// Now installs the latest release because the person has asked for it: also if
+// the program is in use, and if it has failed before.
+func (u *Updater) Now(ctx context.Context) error {
+	u.busy.Lock()
+	defer u.busy.Unlock()
+	if err := u.cleanUp(); err != nil {
+		return err
+	}
+	latest, err := u.newer(ctx)
+	if err != nil {
+		return err
+	}
+	if latest == "" {
+		return errors.New("this is the latest version already")
+	}
+	setup, err := u.download(ctx, latest)
+	if err != nil {
+		return err
+	}
+	defer setup.Close()
+	return u.start(setup, latest, true)
+}
+
+func (u *Updater) folder() string { return filepath.Join(u.Dir, "update") }
+
+// cleanUp removes what the last update has left.
+func (u *Updater) cleanUp() error { return os.RemoveAll(u.folder()) }
+
+func (u *Updater) start(setup *os.File, version string, reopen bool) error {
+	if err := u.attempt(version); err != nil {
+		return err
+	}
+	log.Printf("updating from %s to %s", u.Version, version)
+	return u.Install(setup.Name(), filepath.Join(u.Dir, "update.log"), reopen)
+}
+
+// newer returns the version of the latest release, or "" if this one is as new.
+func (u *Updater) newer(ctx context.Context) (string, error) {
+	latest, err := u.latest(ctx)
+	if err != nil || !newer(latest, u.Version) {
+		return "", err
+	}
+	return latest, nil
 }
 
 // latest returns the version of the latest release. The page about it has an
 // address that ends in its tag.
 func (u *Updater) latest(ctx context.Context) (string, error) {
-	stay := &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	stay := &http.Client{Transport: u.web, Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	answer, err := u.get(ctx, stay, u.Releases+"/latest")
 	if err != nil {
 		return "", err
@@ -143,7 +217,11 @@ func (u *Updater) latest(ctx context.Context) (string, error) {
 
 // download returns the setup program of a release, open so that nobody can
 // change it, after comparing it with the checksum in the release.
-func (u *Updater) download(ctx context.Context, version, folder string) (setup *os.File, err error) {
+func (u *Updater) download(ctx context.Context, version string) (setup *os.File, err error) {
+	folder := u.folder()
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		return nil, err
+	}
 	sums, setupPath := filepath.Join(folder, sumsFile), filepath.Join(folder, setupFile)
 	from := u.Releases + "/download/v" + version + "/"
 	if err := errors.Join(u.save(ctx, from+sumsFile, sums, largestSums), u.save(ctx, from+setupFile, setupPath, largestSetup)); err != nil {
@@ -173,7 +251,7 @@ func (u *Updater) download(ctx context.Context, version, folder string) (setup *
 }
 
 func (u *Updater) save(ctx context.Context, from, to string, most int64) error {
-	client := &http.Client{Timeout: patience, CheckRedirect: func(next *http.Request, before []*http.Request) error {
+	client := &http.Client{Transport: u.web, Timeout: patience, CheckRedirect: func(next *http.Request, before []*http.Request) error {
 		const mostRedirects = 10
 		if len(before) >= mostRedirects || before[0].URL.Scheme == "https" && next.URL.Scheme != "https" {
 			return fmt.Errorf("it leads to %s", next.URL.Redacted())
