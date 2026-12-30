@@ -143,14 +143,63 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
             Ui.Press(Key.Left, cursor);
             Ui.Press(Key.Left, cursor);
 
-            Assert.False(window.MomentBar.NowButton.IsChecked);
+            Assert.True(window.Graph.MomentBar.IsVisible);
             Assert.StartsWith("Everything at ", window.Header.NameText.Text, StringComparison.Ordinal);
             var value = (IValueProvider)UIElementAutomationPeer.CreatePeerForElement(cursor).GetPattern(PatternInterface.Value);
-            Assert.StartsWith(window.MomentBar.StampText.Text + ", CPU 8.0%, Anna 8.0%", value.Value, StringComparison.Ordinal);
+            Assert.StartsWith(window.Graph.MomentBar.StampText.Text + ", CPU 8.0%, Anna 8.0%", value.Value, StringComparison.Ordinal);
 
-            await Ui.PressAsync(window.MomentBar.NowButton);
+            window.UpdateLayout();
+            await Ui.PressAsync(window.Graph.MomentBar.NowButton);
             Assert.Equal("Everything", window.Header.NameText.Text);
+            Assert.False(window.Graph.MomentBar.IsVisible);
         });
+
+    [Fact]
+    public Task The_way_back_lies_on_the_graph_and_gets_the_clicks() =>
+        WithWindowAsync(window =>
+        {
+            GraphCursor cursor = window.Graph.Children.OfType<GraphCursor>().Single();
+            double height = window.Graph.ActualHeight;
+            Ui.Press(Key.Left, cursor);
+            window.UpdateLayout();
+            Assert.Equal(height, window.Graph.ActualHeight); // nothing moves
+
+            Button button = window.Graph.MomentBar.NowButton;
+            Point middle = button.TranslatePoint(new Point(button.ActualWidth / 2, button.ActualHeight / 2), window.Graph);
+            Assert.True(button.IsAncestorOf((DependencyObject)window.Graph.InputHitTest(middle)));
+            Assert.Same(cursor, window.Graph.InputHitTest(new Point(middle.X, middle.Y + 60)));
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task Without_the_graph_nobody_looks_back()
+    {
+        recorder.Status.Incidents =
+        [
+            new Incident
+            {
+                Kind = "cpu",
+                Start = recorder.Last - 60 * 60_000,
+                Text = "CPU at",
+            },
+        ];
+        return WithWindowAsync(async window =>
+        {
+            Ui.Press(Key.Left, window.Graph.Children.OfType<GraphCursor>().Single());
+            Assert.StartsWith("Everything at ", window.Header.NameText.Text, StringComparison.Ordinal);
+
+            Thumb bar = window.GraphSplit.Children.OfType<Thumb>().Single();
+            bar.RaiseEvent(new DragStartedEventArgs(0, 0));
+            bar.RaiseEvent(new DragDeltaEventArgs(0, -2000));
+            bar.RaiseEvent(new DragCompletedEventArgs(0, -2000, canceled: false));
+            Assert.False(window.Graph.IsVisible);
+            await ui.WaitForAsync("the present", () => window.Header.NameText.Text == "Everything");
+
+            await Ui.PressAsync(window.Incidents.Buttons.Children.OfType<IncidentButton>().Single());
+            Assert.True(window.Graph.IsVisible);
+            await ui.WaitForAsync("that time", () => window.Graph.MomentBar.IsVisible);
+        });
+    }
 
     [Fact]
     public Task An_event_shows_when_it_happened_and_who_did_it()
@@ -274,24 +323,15 @@ public sealed class MainWindowTests(Ui ui) : IDisposable
             await Ui.PressAsync(window.CompactButton);
             window.UpdateLayout();
 
-            UIElement[] gone =
-            [
-                window.Toolbar,
-                window.Incidents,
-                window.Header,
-                window.ListCard,
-                window.Panes,
-                window.MomentBar,
-                window.Footer,
-            ];
+            UIElement[] gone = [window.Toolbar, window.Incidents, window.Header, window.ListCard, window.Panes, window.Footer];
             Assert.All(gone, part => Assert.False(part.IsVisible));
             Assert.True(window.MetricBar.IsVisible && window.Graph.IsVisible);
             Assert.True(window.ActualWidth < whole.Width && window.ActualHeight < whole.Height);
 
             Ui.Press(Key.Left, window.Graph.Children.OfType<GraphCursor>().Single());
-            Assert.True(window.MomentBar.IsVisible);
+            Assert.True(window.Graph.MomentBar.IsVisible);
             Ui.Press(Key.Escape, window); // back to the present
-            await ui.WaitForAsync("the present", () => !window.MomentBar.IsVisible);
+            await ui.WaitForAsync("the present", () => !window.Graph.MomentBar.IsVisible);
             Assert.False(window.Toolbar.IsVisible);
 
             Ui.Press(Key.Escape, window); // back to the whole window

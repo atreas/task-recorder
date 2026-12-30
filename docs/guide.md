@@ -46,7 +46,7 @@ Drag the bar between the list and the graph, or the one below the graph, to resi
 
 ## Looking back
 
-Choose a range from one minute to seven days, then click on the graph or drag along it. The list, the details and the numbers all show that moment, and stand still. Right above the graph is which moment it is, next to **Back to now**, which lets everything go on.
+Choose a range from one minute to seven days, then click on the graph or drag along it. The list, the details and the numbers all show that moment, and stand still. At the top of the graph is which moment it is, next to **Back to now**, which lets everything go on.
 
 ![Dragging along the graph](images/look-back.gif)
 

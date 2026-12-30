@@ -63,6 +63,10 @@ public partial class MainWindow : Window
     /// <summary>Has to be called whenever the user wants to see something else.</summary>
     private void Update()
     {
+        if (!GraphSplit.Shows(Graph))
+        {
+            choice.FollowPresent(); // the way back is on the graph
+        }
         string? group = choice.Row is { } row && Group.StandsForProcesses(row) ? row : null;
         string? process = group == null ? null : choice.DetailedProcess;
         feed.Ask(new Question(Range, choice.Mode, choice.End, group, process, look.Threads));
@@ -97,7 +101,6 @@ public partial class MainWindow : Window
         Incidents.Show(scene);
         Header.Show(scene);
         MetricBar.Show(scene);
-        MomentBar.Show(scene);
         if (GraphSplit.Shows(Graph))
         {
             Graph.Show(scene, onlyTime);
@@ -237,7 +240,7 @@ public partial class MainWindow : Window
         Graph.Picked += (_, step) => LookAt(step);
         MembersPane.Opened += (_, key) => Open(key);
         MembersPane.TargetOf = key => TargetOf(key, GroupMode.Process);
-        MomentBar.NowClicked += (_, _) => FollowPresent();
+        Graph.MomentBar.NowClicked += (_, _) => FollowPresent();
         ProcessPane.BackClicked += (_, _) => Open(null);
     }
 
@@ -306,6 +309,10 @@ public partial class MainWindow : Window
     /// <summary>Shows when something happened, and who did most of it.</summary>
     private void JumpTo(Incident incident)
     {
+        if (!GraphSplit.Shows(Graph))
+        {
+            GraphSplit.Share = GraphSplit.UsualShare;
+        }
         Apps.ClearFilter();
         chooseFirst = false;
         RangeChoice.Index = look.Range = Math.Min(look.Range, TimeRange.Detailed);

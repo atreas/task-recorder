@@ -85,12 +85,6 @@ public partial class MainWindow
         SubjectCard.Padding = compact ? new Thickness(8) : new Thickness(14, 10, 14, 10);
         SubjectCard.CornerRadius = new CornerRadius(compact ? 0 : 7);
         ContextMenuService.SetIsEnabled(SubjectCard, compact);
-        MomentBar.Compact = compact;
-        // There it lies on the graph, or that would move away from under the pointer.
-        Grid.SetRow(MomentBar, compact ? 3 : 2);
-        MomentBar.Margin = compact ? new Thickness(42, 12, 0, 0) : new Thickness(0, 8, 0, 0);
-        MomentBar.HorizontalAlignment = compact ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        MomentBar.VerticalAlignment = compact ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         FullButton.SetVisible(compact);
         FadeFullButton();
         Topmost = compact && look.OnTop;
