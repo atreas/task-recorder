@@ -107,7 +107,7 @@ func run(background bool) error {
 	}
 	updater := newUpdater(dir)
 	if updater != nil {
-		config.Updates = updates
+		config.Updates = switchable{updates, updater}
 	}
 	r, err = recorder.New(config)
 	if err != nil {
@@ -178,7 +178,7 @@ func runDemo(dir string, until int) error {
 		return err
 	}
 	w := demo.NewWorld(time.Now())
-	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &demo.Switch{}, Containers: demo.Containers, Version: version, Updates: &demo.Switch{Value: true}})
+	r, err := recorder.New(recorder.Config{Dir: dir, Windows: w, Startup: &demo.Switch{}, Containers: demo.Containers, Version: version, Updates: &demo.Updates{Switch: demo.Switch{Value: true}}})
 	if err != nil {
 		return err
 	}
@@ -199,6 +199,15 @@ func runDemo(dir string, until int) error {
 // updates says whether new releases are installed.
 var updates = winapi.Switch{Key: `Software\TaskRecorder`, Name: "Updates", Default: true}
 
+// switchable is an updater that the window can turn on and off.
+type switchable struct {
+	winapi.Switch
+	*update.Updater
+}
+
+func (s switchable) On() bool                          { return s.Switch.On() }
+func (s switchable) Install(ctx context.Context) error { return s.Now(ctx) }
+
 // newUpdater returns nil for a copy that the setup program has not installed.
 func newUpdater(dir string) *update.Updater {
 	if version == "0.0.0" || !winapi.Installed(setupID) {
@@ -208,8 +217,11 @@ func newUpdater(dir string) *update.Updater {
 		Version: version, Releases: releases, Dir: dir, On: updates.On,
 		// The setup program would close it, and a demo as well.
 		InUse: func() bool { return winapi.IsRunning(windowFile) },
-		Install: func(setup, log string) error {
+		Install: func(setup, log string, reopen bool) error {
 			c := exec.Command(setup, "/SELF=yes", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG="+log)
+			if reopen {
+				c.Args = append(c.Args, "/REOPEN=yes")
+			}
 			if err := c.Start(); err != nil {
 				return err
 			}

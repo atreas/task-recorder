@@ -7,6 +7,8 @@
 package demo
 
 import (
+	"context"
+	"errors"
 	"time"
 
 	"github.com/atreas/task-recorder/internal/recorder"
@@ -20,6 +22,18 @@ func (s *Switch) On() bool { return s.Value }
 
 // Set turns the switch.
 func (s *Switch) Set(on bool) error { s.Value = on; return nil }
+
+// Updates stands in for the updater. It never finds anything.
+type Updates struct{ Switch }
+
+// Waiting is part of recorder.Updates.
+func (*Updates) Waiting() string { return "" }
+
+// Look is part of recorder.Updates.
+func (*Updates) Look(context.Context) (string, error) { return "", nil }
+
+// Install is part of recorder.Updates.
+func (*Updates) Install(context.Context) error { return errors.New("the demo cannot be updated") }
 
 const (
 	past       = 24 * time.Hour

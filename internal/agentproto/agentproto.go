@@ -76,6 +76,17 @@ type Stopped struct {
 	Result string
 }
 
+// Tuned is the answer to Tune: how the processor is shared out to the processes
+// now, or was before they were left alone.
+type Tuned struct {
+	Request        uint64
+	Count          int    // of the processes that are still there
+	Refused        int    // of those that could not be changed
+	Nicest, Rudest int    // the highest and the lowest niceness
+	Every, Any     uint64 // threads that all of them, or at least one, may run on, as bits
+	Threads        int    // of the virtual machine
+}
+
 // Frame closes a tick.
 type Frame struct {
 	Time int64 // ms since the VM has booted, which does not count the sleep of the PC
@@ -103,6 +114,8 @@ func Write(w io.Writer, message any) {
 		fmt.Fprintf(w, "G\t%d\n", m.Count)
 	case Stopped:
 		fmt.Fprintf(w, "K\t%d\t%s\n", m.PID, m.Result)
+	case Tuned:
+		fmt.Fprintf(w, "A\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", m.Request, m.Count, m.Refused, m.Nicest, m.Rudest, m.Every, m.Any, m.Threads)
 	case Frame:
 		fmt.Fprintf(w, "T\t%d\n", m.Time)
 	default:
@@ -134,6 +147,9 @@ func Parse(line string) any {
 		return Guarded{Count: int(f.uint(1))}
 	case kind == "K" && n == 3:
 		return Stopped{PID: int(f.uint(1)), Result: f[2]}
+	case kind == "A" && n == 9:
+		return Tuned{Request: f.uint(1), Count: int(f.uint(2)), Refused: int(f.uint(3)), Nicest: f.int(4), Rudest: f.int(5),
+			Every: f.uint(6), Any: f.uint(7), Threads: int(f.uint(8))}
 	case kind == "T" && n == 2:
 		return Frame{Time: int64(f.uint(1))}
 	}
@@ -147,12 +163,21 @@ func (f fields) uint(i int) uint64 {
 	return v
 }
 
+func (f fields) int(i int) int {
+	v, _ := strconv.Atoi(f[i])
+	return v
+}
+
 // The commands that the agent takes, as lines of space separated words.
 const (
 	CmdEvery = "every" // ms between ticks
 	CmdGuard = "guard" // KB of free memory below which browsers are stopped; 0 is never
 	CmdStop  = "stop"  // PID and start time
+	CmdTune  = "tune"  // number of the request, niceness, threads as bits, and PID:start time of each process
 )
+
+// Same leaves the niceness or the threads as they are.
+const Same = "-"
 
 // Every sets the time between ticks.
 func Every(ms int64) string { return fmt.Sprintf("%s %d\n", CmdEvery, ms) }
@@ -162,3 +187,31 @@ func Guard(kb int64) string { return fmt.Sprintf("%s %d\n", CmdGuard, kb) }
 
 // Stop asks for the end of the process with this PID that started at start.
 func Stop(pid uint32, start uint64) string { return fmt.Sprintf("%s %d %d\n", CmdStop, pid, start) }
+
+// Target is one process that a command is about.
+type Target struct {
+	PID   uint32
+	Start uint64
+}
+
+// Tune changes the niceness of processes, if there is one, and the threads that
+// they may run on, unless there are none. Either way the answer is Tuned.
+func Tune(request uint64, nice *int, threads uint64, targets []Target) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %d ", CmdTune, request)
+	if nice != nil {
+		fmt.Fprintf(&b, "%d ", *nice)
+	} else {
+		b.WriteString(Same + " ")
+	}
+	if threads != 0 {
+		fmt.Fprintf(&b, "%d", threads)
+	} else {
+		b.WriteString(Same)
+	}
+	for _, t := range targets {
+		fmt.Fprintf(&b, " %d:%d", t.PID, t.Start)
+	}
+	b.WriteByte('\n')
+	return b.String()
+}

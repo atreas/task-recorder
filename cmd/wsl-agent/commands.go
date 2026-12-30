@@ -18,7 +18,9 @@ import (
 
 // obey carries out the commands of the recorder until in closes.
 func obey(in io.Reader, out *output, every *atomic.Int64, g *guard) {
+	const longest = 1 << 20 // a command that names thousands of processes
 	lines := bufio.NewScanner(in)
+	lines.Buffer(nil, longest)
 	for lines.Scan() {
 		f := strings.Fields(lines.Text())
 		if len(f) < 2 {
@@ -37,6 +39,10 @@ func obey(in io.Reader, out *output, every *atomic.Int64, g *guard) {
 			if len(f) == 3 {
 				start, _ := strconv.ParseUint(f[2], 10, 64)
 				go func() { out.say(agentproto.Stopped{PID: int(n), Result: stop(int(n), start)}) }()
+			}
+		case agentproto.CmdTune:
+			if len(f) >= 4 {
+				go func() { out.say(tune(uint64(n), f[2], f[3], f[4:])) }()
 			}
 		}
 	}

@@ -6,6 +6,7 @@
 package recorder
 
 import (
+	"context"
 	"fmt"
 	"iter"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atreas/task-recorder/internal/agentproto"
 	"github.com/atreas/task-recorder/internal/history"
 	"github.com/atreas/task-recorder/internal/process"
 	"github.com/atreas/task-recorder/internal/tray"
@@ -40,6 +42,8 @@ type Sampler interface {
 	CPUFactor() float64
 	AddNetwork(bytes map[uint32]uint64)
 	Stop(p *process.Proc) error
+	// Tune changes what is set in change, and returns how it is then.
+	Tune(p *process.Proc, change process.Tuning) (now process.Tuning, err error)
 }
 
 // Switch is a choice that is not kept with the settings, because Windows or
@@ -47,6 +51,14 @@ type Sampler interface {
 type Switch interface {
 	On() bool
 	Set(on bool) error
+}
+
+// Updates installs new releases by itself while it is on.
+type Updates interface {
+	Switch
+	Waiting() string                                    // the version that waits for the window to close, or ""
+	Look(ctx context.Context) (newer string, err error) // now; "" if there is none
+	Install(ctx context.Context) error                  // now, and opens the window again
 }
 
 // Config is what a Recorder needs from outside.
@@ -58,7 +70,7 @@ type Config struct {
 	// The rest is optional.
 
 	Version    string
-	Updates    Switch                               // installs new releases; nil for a copy that cannot
+	Updates    Updates                              // nil for a copy that cannot be updated
 	Show       func(levels tray.Levels, tip string) // after every sample
 	Warn       func(title, text string)
 	Containers func() (map[string]string, error) // their names by short ID
@@ -98,7 +110,8 @@ type Recorder struct {
 	growth   growth
 	own      cost
 	distros  map[string]*Distro
-	primary  string            // the distro that reports for the whole VM
+	primary  string // the distro that reports for the whole VM
+	tunings  tunings
 	left     map[string]uint64 // the StartID of init in the idle distros that the agent has left; see Distro.idle
 
 	fast        bool
@@ -118,7 +131,7 @@ func New(cfg Config) (*Recorder, error) {
 		wake: make(chan struct{}, 1), sampled: make(chan struct{}),
 		saved: map[string]savedState{}, seen: newSeen(),
 		settings: DefaultSettings(float64(cfg.Windows.Machine().Installed) / 1024), names: newNames(), events: newEventLog(),
-		warnings: warnings{}, distros: map[string]*Distro{}, left: map[string]uint64{},
+		warnings: warnings{}, tunings: tunings{waiting: map[uint64]chan<- agentproto.Tuned{}}, distros: map[string]*Distro{}, left: map[string]uint64{},
 	}
 	r.restore()
 	return r, nil
@@ -333,12 +346,17 @@ type cost struct {
 }
 
 func (r *Recorder) countOwn() {
-	const weight = .2 // of the newest sample
+	const (
+		weight = .2               // of the newest sample
+		starts = 10 * time.Second // which takes much more, and says nothing about the time after it
+	)
 	var cpu float64
 	var memory uint64
 	for p, length := range r.running() {
 		if p.Owner == process.OwnerRecorder {
-			cpu += float64(p.Now.CPU) / float64(length) / 1000 * 100
+			if r.last-p.Start > starts.Milliseconds() {
+				cpu += float64(p.Now.CPU) / float64(length) / 1000 * 100
+			}
 			memory += p.Mem
 		}
 	}

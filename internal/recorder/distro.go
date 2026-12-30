@@ -80,6 +80,12 @@ func (d *Distro) setPace(every time.Duration) {
 // complete, so nobody ever sees half of one. It returns false when the agent
 // should go; see idle.
 func (d *Distro) Receive(message any, now time.Time) (stay bool) {
+	if answer, ok := message.(agentproto.Tuned); ok { // somebody waits for it
+		d.r.mu.Lock()
+		defer d.r.mu.Unlock()
+		d.r.tunings.answer(answer)
+		return true
+	}
 	frame, complete := message.(agentproto.Frame)
 	if !complete {
 		d.waiting = append(d.waiting, message)

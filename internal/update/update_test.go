@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -48,7 +50,7 @@ func newTest(t *testing.T, g *github) (u *Updater, installed *[]string) {
 	return &Updater{
 		Version: "1.2.3", Releases: server.URL + "/releases", Dir: t.TempDir(),
 		On: func() bool { return true }, InUse: never,
-		Install: func(setup, _ string) error {
+		Install: func(setup, _ string, _ bool) error {
 			b, err := os.ReadFile(setup)
 			if err != nil {
 				t.Error(err)
@@ -86,8 +88,8 @@ func TestUpdate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			u, installed := newTest(t, c.from)
 			waiting, err := u.check(t.Context())
-			if waiting || (err != nil) != (c.says != "") || err != nil && !strings.Contains(err.Error(), c.says) {
-				t.Errorf("waiting %v, %v", waiting, err)
+			if waiting != "" || (err != nil) != (c.says != "") || err != nil && !strings.Contains(err.Error(), c.says) {
+				t.Errorf("waiting %q, %v", waiting, err)
 			}
 			if want := c.says == "" && !c.none; (len(*installed) == 1 && (*installed)[0] == program) != want {
 				t.Errorf("installed %q", *installed)
@@ -100,8 +102,8 @@ func TestTurnedOffItAsksNobody(t *testing.T) {
 	g := release("v1.3.0")
 	u, installed := newTest(t, g)
 	u.On = func() bool { return false }
-	if waiting, err := u.check(t.Context()); waiting || err != nil || len(g.asked) != 0 || len(*installed) != 0 {
-		t.Errorf("waiting %v, %v, asked for %v, installed %q", waiting, err, g.asked, *installed)
+	if waiting, err := u.check(t.Context()); waiting != "" || err != nil || len(g.asked) != 0 || len(*installed) != 0 {
+		t.Errorf("waiting %q, %v, asked for %v, installed %q", waiting, err, g.asked, *installed)
 	}
 }
 
@@ -109,13 +111,49 @@ func TestItWaitsWhileTheWindowIsOpen(t *testing.T) {
 	u, installed := newTest(t, release("v1.3.0"))
 	open := true
 	u.InUse = func() bool { return open }
-	if waiting, err := u.check(t.Context()); !waiting || err != nil || len(*installed) != 0 {
-		t.Errorf("waiting %v, %v, installed %q", waiting, err, *installed)
+	if waiting, err := u.check(t.Context()); waiting != "1.3.0" || err != nil || len(*installed) != 0 {
+		t.Errorf("waiting %q, %v, installed %q", waiting, err, *installed)
 	}
 	open = false
-	if waiting, err := u.check(t.Context()); waiting || err != nil || len(*installed) != 1 {
-		t.Errorf("waiting %v, %v, installed %q", waiting, err, *installed)
+	if waiting, err := u.check(t.Context()); waiting != "" || err != nil || len(*installed) != 1 {
+		t.Errorf("waiting %q, %v, installed %q", waiting, err, *installed)
 	}
+}
+
+// direct asks a server without a network, for which the clock of a synctest
+// would not wait.
+type direct struct{ server http.Handler }
+
+func (d direct) RoundTrip(q *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	d.server.ServeHTTP(w, q)
+	answer := w.Result()
+	answer.Request = q
+	return answer, nil
+}
+
+func TestItInstallsAsSoonAsTheWindowIsClosed(t *testing.T) {
+	u, installed := newTest(t, release("v1.3.0"))
+	synctest.Test(t, func(t *testing.T) {
+		var open atomic.Bool
+		open.Store(true)
+		u.InUse = open.Load
+		u.web = direct{release("v1.3.0")}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { u.Run(ctx); close(done) }()
+		time.Sleep(afterStart + time.Hour)
+		if u.Waiting() != "1.3.0" || len(*installed) != 0 {
+			t.Errorf("waiting %q, installed %q", u.Waiting(), *installed)
+		}
+		open.Store(false)
+		time.Sleep(2 * whileInUse)
+		if u.Waiting() != "" || len(*installed) != 1 {
+			t.Errorf("waiting %q, installed %q", u.Waiting(), *installed)
+		}
+		cancel()
+		<-done
+	})
 }
 
 // The recorder ends and starts again even if an update fails.
@@ -136,6 +174,27 @@ func TestAFailedUpdateIsNotRepeatedAllDay(t *testing.T) {
 	check(2)
 	*g = *release("v1.3.1") // probably has the fix
 	check(3)
+}
+
+func TestAskedForItUpdatesInAnyCase(t *testing.T) {
+	g := release("v1.3.0")
+	u, installed := newTest(t, g)
+	u.On, u.InUse = func() bool { return false }, func() bool { return true }
+	if newer, err := u.Look(t.Context()); newer != "1.3.0" || err != nil || u.Waiting() != "" {
+		t.Errorf("found %q, %v, waiting %q", newer, err, u.Waiting())
+	}
+	for i := range 2 { // also if it has failed before
+		if err := u.Now(t.Context()); err != nil || len(*installed) != i+1 {
+			t.Errorf("%v, installed %q", err, *installed)
+		}
+	}
+	*g = *release("v1.2.3")
+	if newer, err := u.Look(t.Context()); newer != "" || err != nil {
+		t.Errorf("found %q, %v", newer, err)
+	}
+	if err := u.Now(t.Context()); err == nil || len(*installed) != 2 {
+		t.Errorf("%v, installed %q", err, *installed)
+	}
 }
 
 func TestItCleansUp(t *testing.T) {
