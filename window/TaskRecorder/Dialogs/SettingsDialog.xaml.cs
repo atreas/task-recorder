@@ -48,7 +48,6 @@ public partial class SettingsDialog : Window
         Tracing.SetVisible(!status.Traced);
         UpdateButton.SetVisible(status.Updates != null);
         UpdateButton.Click += async (_, _) => await (updating ? UpdateAsync() : LookForUpdateAsync());
-        MaxHeight = SystemParameters.WorkArea.Height;
         ShowChoices();
         ListenToChoices();
         TraceButton.Click += async (_, _) => await TraceAsync();

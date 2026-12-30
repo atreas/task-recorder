@@ -197,6 +197,28 @@ func TestAskedForItUpdatesInAnyCase(t *testing.T) {
 	}
 }
 
+func TestOnlyWhatWillBeInstalledIsWaiting(t *testing.T) {
+	u, _ := newTest(t, release("v1.3.0"))
+	on := true
+	u.On, u.InUse = func() bool { return on }, func() bool { return true }
+	look := func(want string) {
+		t.Helper()
+		if newer, err := u.Look(t.Context()); newer != "1.3.0" || err != nil || u.Waiting() != want {
+			t.Errorf("found %q, %v, waiting %q, want %q", newer, err, u.Waiting(), want)
+		}
+	}
+	look("1.3.0")
+	on = false
+	if u.Waiting() != "" {
+		t.Error("it waits although updates are off")
+	}
+	on = true
+	if err := u.attempt("1.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	look("")
+}
+
 func TestItCleansUp(t *testing.T) {
 	u, _ := newTest(t, release("v1.3.0"))
 	for range 2 {

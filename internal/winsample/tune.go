@@ -68,13 +68,25 @@ const queryLimited = 0x1000
 // openSame opens p, unless its PID belongs to another process by now. While
 // the handle is open, the PID is not used again.
 func openSame(p *process.Proc, access uint32) (syscall.Handle, error) {
+	const (
+		noSuchPID   = syscall.Errno(87) // ERROR_INVALID_PARAMETER
+		stillActive = 259
+	)
 	h, err := syscall.OpenProcess(access|queryLimited, false, p.PID)
+	if err == noSuchPID {
+		return 0, ErrEnded
+	}
 	if err != nil {
 		return 0, err
 	}
 	var created, ended, kernel, user syscall.Filetime
+	var exitCode uint32
 	err = syscall.GetProcessTimes(h, &created, &ended, &kernel, &user)
-	if err == nil && uint64(created.HighDateTime)<<32|uint64(created.LowDateTime) != p.StartKey {
+	if err == nil {
+		err = syscall.GetExitCodeProcess(h, &exitCode)
+	}
+	// Somebody can keep a handle to a process that has ended, and then it can still be opened.
+	if err == nil && (uint64(created.HighDateTime)<<32|uint64(created.LowDateTime) != p.StartKey || exitCode != stillActive) {
 		err = ErrEnded
 	}
 	if err != nil {

@@ -38,7 +38,7 @@ The guide has [everything that gets a marker](docs/guide.md#looking-back) and [t
 - **Says whose they are.** Processes are grouped by what started them: an app, a project folder, a Docker container, a Claude Code session with its title. "Node.js, 14 times" becomes three projects you know.
 - **Adds up.** What no process accounts for, such as the kernel, the file cache and memory that WSL holds without using it, has rows of its own instead of going missing.
 - **Shows the present too**, second by second: the whole PC, one app, one process, or each thread of the processor. Five small bars in the notification area show CPU, memory, disk, network and GPU all the time.
-- **Does what you know from Task Manager.** Right-click an app or a process to stop it, to set its priority or affinity, or to open its folder and properties. That works inside WSL too.
+- **Does what you know from Task Manager.** Right-click an app or a process to stop it, or to set its priority or affinity, also inside WSL. For Windows programs there are their folder and properties too.
 - **Fits in a corner.** The compact window has only the graph and the numbers, and can stay in front of everything else. **Ctrl** and the mouse wheel make everything larger or smaller.
 - **Can step in.** If you turn it on, it stops test browsers inside WSL when memory is almost gone, before Linux picks a victim itself.
 - **Stays out of the way.** With the window closed, everything together takes about 1% of one core and 70 MB of memory. [How it was measured](docs/performance.md).

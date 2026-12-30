@@ -335,7 +335,8 @@ public partial class MainWindow : Window
         const int Page = 12; // rows
         if (Keyboard.Modifiers != ModifierKeys.None)
         {
-            e.Handled = Keyboard.Modifiers == ModifierKeys.Control && Magnify(e.Key);
+            // On many keyboards, + needs Shift.
+            e.Handled = (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.Control && Magnify(e.Key);
             return;
         }
         e.Handled = e.Key switch
@@ -343,7 +344,7 @@ public partial class MainWindow : Window
             Key.F5 => ReadAgain(),
             Key.F11 => SwitchCompact(),
             Key.Escape => look.Compact ? StepOutOfCompact() : StepBack(),
-            Key.Back => Apps.DeleteLetter(),
+            Key.Back => !look.Compact && Apps.DeleteLetter(),
             Key.Down => MoveChoice(1),
             Key.Up => MoveChoice(-1),
             Key.PageDown => MoveChoice(Page),
@@ -431,13 +432,16 @@ public partial class MainWindow : Window
 
     private void ListenToUpdates() => UpdateButton.Click += async (_, _) => await UpdateAsync();
 
+    /// <summary>The version that is installed once this window is closed, or null.</summary>
+    private string? Waiting => feed.Status?.Waiting is { Length: > 0 } version ? version : null;
+
     private void ShowUpdate()
     {
-        bool waiting = !string.IsNullOrEmpty(feed.Status?.Waiting) && !look.Compact;
+        bool waiting = Waiting != null && !look.Compact;
         News.SetVisible(waiting);
         if (waiting && UpdateButton.IsEnabled)
         {
-            NewsText.Announce($"Version {feed.Status!.Waiting} is ready. It is installed when you close this window.");
+            NewsText.Announce($"Version {Waiting} is ready. It is installed when you close this window.");
         }
     }
 
