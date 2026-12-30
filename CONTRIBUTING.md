@@ -40,11 +40,15 @@ The setup program is a script for [Inno Setup](https://jrsoftware.org/isinfo.php
 
 ## Release
 
-**Every push to `main` that changes the program is a release.** [GitHub](.github/workflows/release.yml) builds and publishes it without checking anything, and installed copies update themselves within hours. So run `check.ps1` first.
+```powershell
+.\release.ps1
+```
 
-If the top of [CHANGELOG.md](CHANGELOG.md) has a version that is not released yet, that is the one. Otherwise it is the next patch, such as 1.2.4 after 1.2.3, and the titles of the commits say what is new. A push that only changes documentation or tests releases nothing.
+On `main`, this runs `check.ps1`, builds, pushes, and publishes the release. Installed copies update themselves to it within hours. It needs the [GitHub CLI](https://cli.github.com), on Windows or inside WSL. `-DryRun` does everything except pushing and publishing. GitHub itself builds nothing.
 
-So work on a branch, and merge when it is ready for everybody.
+If the top of [CHANGELOG.md](CHANGELOG.md) has a version that is not released yet, that is the one. Otherwise it is the next patch, such as 1.2.4 after 1.2.3, and the titles of the commits say what is new. If only documentation or tests have changed, it pushes and releases nothing.
+
+What is on `main` goes out with the next release, so work on a branch, and merge when it is ready for everybody.
 
 ## Style
 

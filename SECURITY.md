@@ -28,8 +28,8 @@ Of the environment of a process, on both sides, only one variable is used: `CLAU
 
 The setup program installs for you alone, in `%LOCALAPPDATA%\Programs\TaskRecorder`, without administrator rights. It adds an entry to the Start menu, one to the list of installed apps, and, if you want that, one that starts the recorder when you sign in.
 
-- **GitHub builds it**, from the source at the tag of the release, and signs a statement about that. `gh attestation verify TaskRecorder-Setup.exe --repo atreas/task-recorder` checks it.
-- **[install.ps1](install.ps1)** compares the download with the checksum in the same release. That catches a damaged file, but not someone who can change the release. The statement above does.
+- **It is built on the maintainer's PC**, by [release.ps1](release.ps1), from the source at the tag of the release. Nothing proves that to you. If you need to be sure, [build it yourself](CONTRIBUTING.md#build).
+- **[install.ps1](install.ps1)** compares the download with the checksum in the same release. That catches a damaged file, but not someone who can change the release.
 - **It has no code signing certificate**, so Windows cannot name a publisher, and [may warn or refuse](README.md#if-windows-objects).
 
 ## Updates
@@ -37,7 +37,7 @@ The setup program installs for you alone, in `%LOCALAPPDATA%\Programs\TaskRecord
 An installed Task Recorder asks GitHub every six hours for the number of the latest release. Like any website, GitHub sees your IP address, and the request says which version of Task Recorder asks. If there is a newer one, it downloads the setup program, compares it with the checksum, and runs it without a window, with your rights. **Check for updates** in the settings asks at once, also if automatic updates are off.
 
 - **Turn it off** in the setup program, under **Alerts and settings**, or with `-Updates Off` for `install.ps1`. Then it asks nothing by itself. The portable copy never does.
-- **Whoever can publish a release here can run code on your PC**, as with every program that updates itself. The connection is encrypted, and the checksum finds damage, but neither would help against someone who has taken over the repository. If that is too much trust for you, turn updates off and check each release with `gh attestation verify`.
+- **Whoever can publish a release here can run code on your PC**, as with every program that updates itself. The connection is encrypted, and the checksum finds damage, but neither would help against someone who has taken over the repository. If that is too much trust for you, turn updates off and build the versions that you want yourself.
 - **It never goes back** to an older version. If a new version does not start, the setup program puts the old one back, which goes on recording. It tries that version again after a day.
 
 ## Rights

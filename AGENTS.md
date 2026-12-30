@@ -47,7 +47,7 @@ This keeps what was recorded and the settings, in `%LOCALAPPDATA%\TaskRecorder`.
 - [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test, and what the style is.
 - [docs/architecture.md](docs/architecture.md) says where things are, and why they are that way.
 - `.\build.ps1` builds everything, and `.\check.ps1` runs all tests and linters. GitHub checks nothing, so run it before you call something done.
-- **A push to main is a release** that installs itself on everybody's PC within hours. Never push there unless you were asked to do exactly that. Work on a branch.
+- **`.\release.ps1` publishes main** to everybody's PC within hours. Never run it, or push to main, unless you were asked to do exactly that. Work on a branch.
 - Only one recorder can run at a time, so use `dist\TaskRecorder.exe --demo` to try something: it runs next to an installed Task Recorder and leaves its history alone.
 - A history holds the command lines of a real person. Never put one, or a picture of one, into a test, an issue or a commit. The demo is there for that.
 - Tests only stop processes that they have started themselves.

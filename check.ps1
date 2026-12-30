@@ -3,8 +3,7 @@
 Runs every check of this project, all at the same time.
 
 .DESCRIPTION
-Run this before you push to main: a push there is a release, and GitHub only
-builds and publishes it. It needs what build.ps1 needs, and WSL 2 for the tests
+Nothing is checked on GitHub. release.ps1 runs this before it publishes. It needs what build.ps1 needs, and WSL 2 for the tests
 of the agent. The first time, it downloads the tools into .\.toolchain.
 
 It does not install Task Recorder. setup\test.ps1 does that, on a PC without it.
@@ -57,7 +56,6 @@ $checks = [ordered]@{
         if ($LASTEXITCODE -ne 0 -or $files) { throw "gofmt would change $files" }
     }
     'Secrets'         = { Invoke-Tool gitleaks git, --redact, --no-banner, . }
-    'Workflows'       = { Invoke-Tool actionlint }
     'Mistakes'        = {
         foreach ($env:GOOS in 'windows', 'linux') { Invoke-Tool staticcheck ./... }
     }
@@ -97,7 +95,7 @@ try {
 
     $env:GOBIN = $tools
     foreach ($tool in 'honnef.co/go/tools/cmd/staticcheck@v0.8.2', 'golang.org/x/vuln/cmd/govulncheck@v1.11.0', 'github.com/securego/gosec/v2/cmd/gosec@v2.31.0',
-        'github.com/zricethezav/gitleaks/v8@v8.30.1', 'github.com/rhysd/actionlint/cmd/actionlint@v1.7.7') {
+        'github.com/zricethezav/gitleaks/v8@v8.30.1') {
         Invoke-Tool go install, $tool
     }
     if (-not (Test-Path "$modules\PSScriptAnalyzer")) {
@@ -117,7 +115,7 @@ try {
         Write-Host $job.ChildJobs[0].JobStateInfo.Reason.Message -ForegroundColor Red
         $job.Name
     }
-    if ($failed) { throw "Not ready to push: $($failed -join ', ')" }
+    if ($failed) { throw "Not ready: $($failed -join ', ')" }
 }
 finally {
     Get-Job | Where-Object { $_.Name -in $checks.Keys } | Remove-Job -Force

@@ -80,7 +80,7 @@ The programs are not signed, because the certificate for that costs money every 
 - **"Windows protected your PC"** can appear after a download with a browser. **More info**, then **Run anyway** starts the setup program.
 - **Smart App Control**, a part of Windows 11, blocks all unsigned programs it does not know, and has [no exception for a single one](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003). While it is on, Task Recorder cannot run.
 
-You do not have to take our word for what is inside. GitHub builds every release from this source and signs a statement about that, which you can check with the [GitHub CLI](https://cli.github.com): `gh attestation verify TaskRecorder-Setup.exe --repo atreas/task-recorder`. Or [build it yourself](CONTRIBUTING.md#build).
+You do not have to take our word for what is inside: [build it yourself](CONTRIBUTING.md#build). It is one command.
 
 ## Is it safe to run?
 

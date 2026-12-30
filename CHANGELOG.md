@@ -4,11 +4,7 @@ This project follows [semantic versioning](https://semver.org).
 
 ## 1.3.1, 2026-12-30
 
-- **Back to now** and the time that you are looking at lie on the graph itself, as in the compact window, and only while you look back. They no longer take a line of their own
-
-## 1.3.0, 2026-12-30
-
-- **Back to now** is right above the graph, next to the time that you are looking at, so that it is clear why the list stands still
+- **Back to now** and the time that you are looking at lie on the graph itself, so that it is clear why the list stands still. They take no line of their own
 - A compact window with only the numbers and the graph, if you like always on top
 - The bars between the list, the graph and the details go all the way: a part that gets too small disappears, and comes back with a click
 - Ctrl and the mouse wheel make everything larger or smaller
