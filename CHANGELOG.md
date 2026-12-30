@@ -2,6 +2,10 @@
 
 This project follows [semantic versioning](https://semver.org).
 
+## 1.3.1, 2026-12-30
+
+- **Back to now** and the time that you are looking at lie on the graph itself, as in the compact window, and only while you look back. They no longer take a line of their own
+
 ## 1.3.0, 2026-12-30
 
 - **Back to now** is right above the graph, next to the time that you are looking at, so that it is clear why the list stands still

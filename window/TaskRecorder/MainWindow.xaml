@@ -99,15 +99,13 @@
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition />
           </Grid.RowDefinitions>
           <v:SubjectHeader x:Name="Header" Margin="0,0,0,8" />
           <v:MetricBar x:Name="MetricBar" Grid.Row="1" Margin="0,0,-6,0" />
-          <v:MomentBar x:Name="MomentBar" Grid.Row="2" Margin="0,8,0,0" Panel.ZIndex="2" />
           <c:SplitPanel
             x:Name="GraphSplit"
-            Grid.Row="3"
+            Grid.Row="2"
             Margin="0,8,0,0"
             BarName="Border between the graph and the details"
             LeastFirst="150"
@@ -124,7 +122,7 @@
           </c:SplitPanel>
           <Button
             x:Name="FullButton"
-            Grid.Row="3"
+            Grid.Row="2"
             Margin="0,12,4,0"
             Padding="7,4,7,5"
             HorizontalAlignment="Right"

@@ -24,7 +24,7 @@ public sealed class GraphArea : Grid
 
     public GraphArea()
     {
-        cursor = new GraphCursor(graph) { Describe = Describe };
+        cursor = new GraphCursor(graph) { Describe = Describe, Below = MomentBar };
         cursor.Picked += (_, step) =>
         {
             if (graph.Flowing)
@@ -37,11 +37,23 @@ public sealed class GraphArea : Grid
         RowDefinitions.Add(graphRow);
         SetRow(graph, 1);
         SetRow(cursor, 1);
+        SetRow(MomentBar, 1);
         SetZIndex(threads, 1); // the box at its pointer may reach over the graph
         Children.Add(threads);
         Children.Add(graph);
+        Children.Add(MomentBar);
         Children.Add(cursor);
     }
+
+    /// <summary>Next to the label of the scale. It takes no room of its own, so nothing moves when it comes and goes.</summary>
+    public MomentBar MomentBar { get; } =
+        new()
+        {
+            Margin = new Thickness(42, 4, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Visibility = Visibility.Collapsed,
+        };
 
     /// <summary>The user has picked a step of the table.</summary>
     public event EventHandler<int>? Picked;
@@ -55,6 +67,7 @@ public sealed class GraphArea : Grid
         {
             ShowLines(scene);
         }
+        MomentBar.Show(scene.Moment);
         cursor.Show(scene.Moment.IsNow ? null : scene.Moment.TableStep);
     }
 

@@ -33,7 +33,7 @@ public partial class SubjectHeader : UserControl
     }
 
     private static (ImageSource? Icon, string Name, string About) Describe(string? side) =>
-        (ProgramIcons.ForSide(side), Sides.Name(side), "Click an app, or just type, to see only that one");
+        (ProgramIcons.ForSide(side), Sides.Name(side), "Click an app to see only that one. Drag on the graph to look back.");
 
     private static (ImageSource? Icon, string Name, string About) Describe(RowSubject row, Moment moment)
     {

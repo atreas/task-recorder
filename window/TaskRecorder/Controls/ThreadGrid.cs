@@ -53,7 +53,7 @@ public sealed class ThreadGrid : FlowingChart
 
     private string Header =>
         lookingBack
-            ? "Threads are only shown live, they are not in the history. Press “Now” to go back."
+            ? "Threads are only shown live, they are not in the history. “Back to now” brings them back."
             : "Each thread of the whole PC, last 60 seconds";
 
     private bool Fits => count > 0 && ActualWidth >= 200 && ActualHeight >= 36;

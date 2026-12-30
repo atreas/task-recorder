@@ -51,6 +51,22 @@ public sealed class GraphCursor : FrameworkElement
     /// <summary>What to say about a step. Nothing if it is not known.</summary>
     public Func<int, IReadOnlyList<TipLine>> Describe { get; set; } = _ => [];
 
+    /// <summary>
+    /// Something in the same place that the box at the pointer may cover, but
+    /// that still gets the clicks: pointing at it makes the box disappear.
+    /// </summary>
+    public FrameworkElement? Below { get; set; }
+
+    private Rect Hole =>
+        Below is { IsVisible: true } below
+            ? new Rect(
+                below.Margin.Left,
+                below.Margin.Top,
+                Math.Max(0, below.DesiredSize.Width - below.Margin.Left - below.Margin.Right),
+                Math.Max(0, below.DesiredSize.Height - below.Margin.Top - below.Margin.Bottom)
+            )
+            : Rect.Empty;
+
     /// <param name="picked">The step that is picked, or null for now.</param>
     public void Show(int? picked)
     {
@@ -60,8 +76,8 @@ public sealed class GraphCursor : FrameworkElement
 
     protected override AutomationPeer OnCreateAutomationPeer() => new PaintedValuePeer(this, Say);
 
-    protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters) =>
-        new PointHitTestResult(this, hitTestParameters.HitPoint);
+    protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) =>
+        Hole.Contains(hitTestParameters.HitPoint) ? null : new PointHitTestResult(this, hitTestParameters.HitPoint);
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => InvalidateVisual();
 
@@ -146,7 +162,7 @@ public sealed class GraphCursor : FrameworkElement
             double x = graph.XOf(data.From + (picked + .5) * data.Step);
             if (x >= plot.Left && x <= plot.Right)
             {
-                drawingContext.DrawRectangle(Palette.Ink, null, new Rect(Math.Max(0, x - 1), plot.Top, 2, plot.Height));
+                DrawLine(drawingContext, Palette.Ink, Math.Max(0, x - 1), 2);
             }
         }
         if (IsKeyboardFocused && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
@@ -155,7 +171,7 @@ public sealed class GraphCursor : FrameworkElement
         }
         if (hover is double at)
         {
-            drawingContext.DrawRectangle(HoverLine, null, new Rect(at, plot.Top, 1, plot.Height));
+            DrawLine(drawingContext, HoverLine, at, 1);
             int under = graph.StepAt(at);
             IReadOnlyList<TipLine> lines = Describe(under);
             if (lines.Count > 0)
@@ -163,6 +179,14 @@ public sealed class GraphCursor : FrameworkElement
                 DrawBox(drawingContext, at, Format.Stamp(data.EndOf(under), data.ToTheSecond), lines);
             }
         }
+    }
+
+    /// <summary>A line from the top of the graph to its bottom, but not across what is <see cref="Below"/>.</summary>
+    private void DrawLine(DrawingContext context, Brush color, double left, double width)
+    {
+        Rect hole = Hole;
+        double top = left + width > hole.Left && left < hole.Right ? hole.Bottom : graph.Plot.Top;
+        context.DrawRectangle(color, null, new Rect(left, top, width, Math.Max(0, graph.Plot.Bottom - top)));
     }
 
     private void DrawBox(DrawingContext context, double at, string title, IReadOnlyList<TipLine> lines)
