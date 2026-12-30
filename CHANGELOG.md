@@ -2,6 +2,18 @@
 
 This project follows [semantic versioning](https://semver.org).
 
+## 1.3.0, 2026-12-30
+
+- **Back to now** is right above the graph, next to the time that you are looking at, so that it is clear why the list stands still
+- A compact window with only the numbers and the graph, if you like always on top
+- The bars between the list, the graph and the details go all the way: a part that gets too small disappears, and comes back with a click
+- Ctrl and the mouse wheel make everything larger or smaller
+- The menu of a row has more of what Task Manager has: priority, affinity, properties and searching online. Priority and affinity work inside WSL too
+- The settings have a choice of line thickness and graph style
+- A new version is installed as soon as you close the window, or right away with **Update now**. **Check for updates** is in the settings
+- The icon has a fifth bar, for the GPU
+- What the window needs to start no longer counts as the usual cost of Task Recorder
+
 ## 1.2.0, 2026-12-28
 
 - The GPU is the fifth thing that is recorded, next to CPU, memory, disk and network: for the whole PC and for each app, in the graph, the list, the history and the notification area

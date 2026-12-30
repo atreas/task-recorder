@@ -10,6 +10,13 @@ namespace TaskRecorder.Tests;
 public class SmoothTests
 {
     [Fact]
+    public void Steps_change_halfway_between_two_points() =>
+        Assert.Equal(
+            [new Point(0, 5), new Point(5, 5), new Point(5, 9), new Point(10, 9)],
+            Painting.Steps([new Point(0, 5), new Point(10, 9)])
+        );
+
+    [Fact]
     public void Curves_go_through_every_point_and_never_beyond()
     {
         var random = new Random(1);

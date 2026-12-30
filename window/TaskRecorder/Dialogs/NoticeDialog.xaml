@@ -1,0 +1,15 @@
+<Window
+  x:Class="TaskRecorder.Dialogs.NoticeDialog"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Title="Task Recorder"
+  SizeToContent="WidthAndHeight"
+  Style="{StaticResource Dialog}"
+  WindowStartupLocation="CenterOwner"
+>
+  <StackPanel Width="420" Margin="20" LayoutTransform="{DynamicResource Magnified}">
+    <TextBlock x:Name="Heading" Style="{StaticResource Heading}" TextWrapping="Wrap" />
+    <TextBlock x:Name="Explanation" Margin="0,6,0,0" TextWrapping="Wrap" />
+    <Button x:Name="CloseButton" Margin="0,16,0,0" HorizontalAlignment="Right" Content="Close" IsCancel="True" IsDefault="True" />
+  </StackPanel>
+</Window>

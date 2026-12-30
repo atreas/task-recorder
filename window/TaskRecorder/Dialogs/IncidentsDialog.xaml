@@ -3,13 +3,12 @@
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="All events"
-  Width="680"
-  SizeToContent="Height"
+  SizeToContent="WidthAndHeight"
   Style="{StaticResource Dialog}"
   WindowStartupLocation="CenterOwner"
   PreviewKeyDown="OnKey"
 >
-  <ScrollViewer MaxHeight="560" Margin="16" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer Width="640" MaxHeight="560" Margin="16" LayoutTransform="{DynamicResource Magnified}" VerticalScrollBarVisibility="Auto">
     <StackPanel x:Name="List" />
   </ScrollViewer>
 </Window>

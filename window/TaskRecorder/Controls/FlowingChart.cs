@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
+using TaskRecorder.Theme;
 
 namespace TaskRecorder.Controls;
 
@@ -43,6 +44,9 @@ public abstract class FlowingChart : FrameworkElement
 
     public double StillAt { get; set; }
 
+    /// <summary>How the lines look.</summary>
+    public Appearance Appearance { get; set; } = new();
+
     /// <summary>The time at the right edge.</summary>
     public double Edge => Flowing ? Painting.Now() - Lag : StillAt;
 
@@ -72,6 +76,15 @@ public abstract class FlowingChart : FrameworkElement
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo) => Refresh();
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => Refresh();
+
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property == Magnifier.ScaleProperty)
+        {
+            Refresh();
+        }
+    }
 
     /// <summary>
     /// Slides the lines by whole pixels. In between, the picture would have to be

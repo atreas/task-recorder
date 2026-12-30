@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using TaskRecorder.Theme;
 
 namespace TaskRecorder.Controls;
 
@@ -16,7 +17,7 @@ internal static class Painting
     private static readonly Stopwatch Watch = Stopwatch.StartNew();
     private static double started;
 
-    public static double PixelsPerUnit(Visual visual) => VisualTreeHelper.GetDpi(visual).DpiScaleX;
+    public static double PixelsPerUnit(Visual visual) => VisualTreeHelper.GetDpi(visual).DpiScaleX * Magnifier.GetScale(visual);
 
     public static FormattedText Text(Visual on, string text, double size, Brush color, bool bold = false) =>
         new(
@@ -27,7 +28,7 @@ internal static class Painting
             size,
             color,
             null,
-            TextFormattingMode.Display,
+            TextOptions.GetTextFormattingMode(on),
             PixelsPerUnit(on)
         );
 
@@ -46,6 +47,65 @@ internal static class Painting
             fine = coarse;
         }
         return fine;
+    }
+
+    /// <summary>A line through points, and with a bottom also the area down to it.</summary>
+    public static StreamGeometry Line(IEnumerable<List<Point>> stretches, LineStyle style, double? bottom)
+    {
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext context = geometry.Open())
+        {
+            foreach (List<Point> points in stretches)
+            {
+                Point first = points[0];
+                Point last = points[points.Count - 1];
+                if (bottom is double below)
+                {
+                    context.BeginFigure(new Point(first.X, below), isFilled: true, isClosed: false);
+                    context.LineTo(first, isStroked: false, isSmoothJoin: false);
+                    Connect(context, points, style);
+                    context.LineTo(new Point(last.X, below), isStroked: false, isSmoothJoin: false);
+                }
+                else
+                {
+                    context.BeginFigure(first, isFilled: false, isClosed: false);
+                    Connect(context, points, style);
+                }
+            }
+        }
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static void Connect(StreamGeometryContext context, List<Point> points, LineStyle style)
+    {
+        const double Dot = .5;
+        if (points.Count == 1)
+        {
+            context.LineTo(new Point(points[0].X + Dot, points[0].Y), isStroked: true, isSmoothJoin: true);
+        }
+        else if (style == LineStyle.Smooth)
+        {
+            context.PolyBezierTo(Smooth(points), isStroked: true, isSmoothJoin: true);
+        }
+        else
+        {
+            context.PolyLineTo(style == LineStyle.Steps ? Steps(points) : points, isStroked: true, isSmoothJoin: true);
+        }
+    }
+
+    /// <summary>The corners of a line that stays at each value until it is halfway to the next.</summary>
+    public static List<Point> Steps(IReadOnlyList<Point> p)
+    {
+        var corners = new List<Point>(2 * p.Count) { p[0] };
+        for (int i = 1; i < p.Count; i++)
+        {
+            double middle = (p[i - 1].X + p[i].X) / 2;
+            corners.Add(new Point(middle, p[i - 1].Y));
+            corners.Add(new Point(middle, p[i].Y));
+        }
+        corners.Add(p[p.Count - 1]);
+        return corners;
     }
 
     /// <summary>

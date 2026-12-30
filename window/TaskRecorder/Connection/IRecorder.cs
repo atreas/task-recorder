@@ -34,4 +34,13 @@ public interface IRecorder
     Task TraceNetworkAsync();
 
     Task<StopAnswer> StopAsync(StopRequest request);
+
+    /// <summary>Asks how the processor is shared out to a group, and may change that first.</summary>
+    Task<TuneAnswer> TuneAsync(TuneRequest request);
+
+    /// <summary>Returns the version of a newer release, or null if this is the latest.</summary>
+    Task<string?> LookForUpdateAsync();
+
+    /// <summary>Installs the latest release. Soon after that, its setup program closes this window and opens it again.</summary>
+    Task UpdateAsync();
 }

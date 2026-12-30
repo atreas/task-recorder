@@ -71,6 +71,11 @@ public sealed class GraphArea : Grid
         threads.SetVisible(wanted);
         threadsRow.Height = new GridLength(wanted ? 1 : 0, GridUnitType.Star);
         graphRow.Height = new GridLength(wanted ? 2 : 1, GridUnitType.Star);
+        if (threads.Appearance != scene.Look.Appearance)
+        {
+            threads.Appearance = scene.Look.Appearance;
+            threads.Refresh();
+        }
         threads.SetLookingBack(!scene.Moment.IsNow);
         if (scene.Threads is { } ticks)
         {
@@ -93,6 +98,7 @@ public sealed class GraphArea : Grid
     {
         drawn.Restart();
         UsageTable table = scene.Moment.Table;
+        graph.Appearance = scene.Look.Appearance;
         graph.Data = table;
         graph.Span = table.Range.Length;
         graph.Lag = table.Range.Lag;

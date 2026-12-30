@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -30,10 +29,11 @@ public partial class MainWindow : Window
         (this.recorder, this.feed, this.look) = (recorder, feed, look);
         InitializeComponent();
         Native.UseDarkTitleBar(this);
-        RestoreSize();
+        PrepareLayout();
         ListenToChoices();
         ListenToApps();
         ListenToDetails();
+        ListenToUpdates();
         PreviewTextInput += OnTextInput;
         PreviewKeyDown += OnKeyDown;
         StateChanged += OnStateChanged;
@@ -44,30 +44,6 @@ public partial class MainWindow : Window
     }
 
     private TimeRange Range => TimeRange.All[look.Range];
-
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
-        feed.Pause();
-        look.Maximized = WindowState == WindowState.Maximized;
-        if (!RestoreBounds.IsEmpty)
-        {
-            (look.Width, look.Height) = (RestoreBounds.Width, RestoreBounds.Height);
-        }
-        look.Save();
-    }
-
-    private void RestoreSize()
-    {
-        const double Spare = 20;
-        Rect screen = SystemParameters.WorkArea;
-        Width = Math.Min(look.Width >= MinWidth ? look.Width : Width, screen.Width - Spare);
-        Height = Math.Min(look.Height >= MinHeight ? look.Height : Height, screen.Height - Spare);
-        if (look.Maximized)
-        {
-            WindowState = WindowState.Maximized;
-        }
-    }
 
     private void OnStateChanged(object sender, EventArgs e)
     {
@@ -106,7 +82,10 @@ public partial class MainWindow : Window
     private void ShowNumbers(bool onlyTime)
     {
         var scene = new Scene(feed, choice, look);
-        Apps.Show(scene);
+        if (ListSplit.Shows(ListCard))
+        {
+            Apps.Show(scene);
+        }
         if (chooseFirst)
         {
             chooseFirst = false;
@@ -118,8 +97,16 @@ public partial class MainWindow : Window
         Incidents.Show(scene);
         Header.Show(scene);
         MetricBar.Show(scene);
-        Graph.Show(scene, onlyTime);
-        ShowPane(scene);
+        MomentBar.Show(scene);
+        if (GraphSplit.Shows(Graph))
+        {
+            Graph.Show(scene, onlyTime);
+        }
+        if (GraphSplit.Shows(Panes))
+        {
+            ShowPane(scene);
+        }
+        ShowTitle(scene);
     }
 
     /// <summary>Shows what belongs below the graph. The keyboard focus stays in there.</summary>
@@ -165,6 +152,7 @@ public partial class MainWindow : Window
     {
         SettingsButton.IsEnabled = feed.Status != null;
         StartButton.SetVisible(feed.State == RecorderState.Stopped);
+        ShowUpdate();
         Complain(feed.Trouble ?? "");
         Footer.Text =
             feed.State == RecorderState.Starting ? "Starting the recorder…"
@@ -205,7 +193,6 @@ public partial class MainWindow : Window
         ZoomButton.Switched += (_, _) => Change(() => look.Zoom = !look.Zoom);
         SettingsButton.Click += (_, _) => OpenSettings();
         StartButton.Click += (_, _) => feed.StartRecorder();
-        Incidents.NowClicked += (_, _) => FollowPresent();
         Incidents.AllClicked += (_, _) => OpenIncidents();
         Incidents.Chosen += (_, incident) => JumpTo(incident);
         Incidents.Cleared += async (_, until) => await ClearIncidentsAsync(until);
@@ -228,7 +215,7 @@ public partial class MainWindow : Window
             Update();
             Apps.ScrollToTop();
         };
-        Apps.StopAsked += (_, key) => Stop(key, feed.Table!.Mode);
+        Apps.TargetOf = key => TargetOf(key, feed.Table!.Mode);
     }
 
     private void ListenToDetails()
@@ -238,18 +225,19 @@ public partial class MainWindow : Window
         {
             if (choice.DetailedProcess is { } process)
             {
-                Stop(process, GroupMode.Process);
+                TargetOf(process, GroupMode.Process).Stop();
             }
             else if (choice.Row is { } row)
             {
-                Stop(row, choice.Mode);
+                TargetOf(row, choice.Mode).Stop();
             }
         };
         MetricBar.Switched += (_, metric) => Change(() => look.Toggle(metric));
         MetricBar.ThreadsSwitched += (_, _) => Change(() => look.Threads = !look.Threads);
         Graph.Picked += (_, step) => LookAt(step);
         MembersPane.Opened += (_, key) => Open(key);
-        MembersPane.StopAsked += (_, key) => Stop(key, GroupMode.Process);
+        MembersPane.TargetOf = key => TargetOf(key, GroupMode.Process);
+        MomentBar.NowClicked += (_, _) => FollowPresent();
         ProcessPane.BackClicked += (_, _) => Open(null);
     }
 
@@ -332,21 +320,29 @@ public partial class MainWindow : Window
 
     // ---- the keyboard
 
-    /// <summary>Typing anywhere goes into the filter.</summary>
-    private void OnTextInput(object sender, TextCompositionEventArgs e) =>
-        e.Handled = !string.IsNullOrWhiteSpace(e.Text) && !char.IsControl(e.Text[0]) && Apps.Type(e.Text);
+    /// <summary>Typing anywhere goes into the filter, and brings the list back for that.</summary>
+    private void OnTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (!look.Compact && !string.IsNullOrWhiteSpace(e.Text) && !char.IsControl(e.Text[0]))
+        {
+            BringListBack();
+            e.Handled = Apps.Type(e.Text);
+        }
+    }
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
         const int Page = 12; // rows
         if (Keyboard.Modifiers != ModifierKeys.None)
         {
+            e.Handled = Keyboard.Modifiers == ModifierKeys.Control && Magnify(e.Key);
             return;
         }
         e.Handled = e.Key switch
         {
             Key.F5 => ReadAgain(),
-            Key.Escape => StepBack(),
+            Key.F11 => SwitchCompact(),
+            Key.Escape => look.Compact ? StepOutOfCompact() : StepBack(),
             Key.Back => Apps.DeleteLetter(),
             Key.Down => MoveChoice(1),
             Key.Up => MoveChoice(-1),
@@ -390,7 +386,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The arrow keys choose an app, unless they do something else where the focus is.</summary>
-    private bool MoveChoice(int by) => !Graph.IsKeyboardFocusWithin && !Panes.IsKeyboardFocusWithin && Apps.Move(by);
+    private bool MoveChoice(int by) =>
+        ListSplit.Shows(ListCard)
+        && !Graph.IsKeyboardFocusWithin
+        && !Panes.IsKeyboardFocusWithin
+        && !ListSplit.IsBarFocused
+        && !GraphSplit.IsBarFocused
+        && Apps.Move(by);
 
     // ---- dialogs
 
@@ -419,9 +421,44 @@ public partial class MainWindow : Window
 
     private void OpenSettings()
     {
-        new SettingsDialog(feed.Status!, recorder) { Owner = this }.ShowDialog();
+        new SettingsDialog(feed.Status!, recorder, look, ShowAppearance) { Owner = this }.ShowDialog();
         feed.Refresh();
     }
 
-    private void Stop(string key, GroupMode mode) => new StopDialog(recorder, key, mode) { Owner = this }.ShowDialog();
+    private Target TargetOf(string key, GroupMode mode) => new(recorder, this, key, mode);
+
+    // ---- a new version
+
+    private void ListenToUpdates() => UpdateButton.Click += async (_, _) => await UpdateAsync();
+
+    private void ShowUpdate()
+    {
+        bool waiting = !string.IsNullOrEmpty(feed.Status?.Waiting) && !look.Compact;
+        News.SetVisible(waiting);
+        if (waiting && UpdateButton.IsEnabled)
+        {
+            NewsText.Announce($"Version {feed.Status!.Waiting} is ready. It is installed when you close this window.");
+        }
+    }
+
+    private async Task UpdateAsync()
+    {
+        UpdateButton.IsEnabled = false;
+        NewsText.Announce("Updating. This window will close and open again…");
+        try
+        {
+            await recorder.UpdateAsync();
+            return; // the setup program is about to close this window
+        }
+        catch (RecorderOfflineException)
+        {
+            return; // it was so fast that the recorder has gone already
+        }
+        catch (RecorderException e)
+        {
+            new NoticeDialog("The update did not work", e.Message) { Owner = this }.ShowDialog();
+        }
+        UpdateButton.IsEnabled = true;
+        ShowUpdate();
+    }
 }

@@ -18,7 +18,7 @@ Everything lies in `%LOCALAPPDATA%\TaskRecorder`.
 
 The load of each processor thread is only kept in memory, for about a minute.
 
-**None of this is sent anywhere.** The only connections are to itself on `127.0.0.1`, to the local Docker pipe if Docker runs, to `wsl.exe`, and, for updates, to GitHub.
+**None of this is sent anywhere.** The only connections are to itself on `127.0.0.1`, to the local Docker pipe if Docker runs, to `wsl.exe`, and, for updates, to GitHub. If you choose **Search online** for a program, your browser searches Google for the name of its file, without the path.
 
 Command lines can contain passwords. Before one is stored, [`redact`](internal/redact/redact.go) replaces what follows names such as `--token`, `PASSWORD=` or `Authorization: Bearer`, user names and passwords in URLs, and well-known kinds of keys such as those of GitHub or Stripe. **It cannot recognize every secret.** A password that is passed as a plain word looks like any other argument, so treat the history as private.
 
@@ -34,9 +34,9 @@ The setup program installs for you alone, in `%LOCALAPPDATA%\Programs\TaskRecord
 
 ## Updates
 
-An installed Task Recorder asks GitHub every six hours for the number of the latest release. Like any website, GitHub sees your IP address, and the request says which version of Task Recorder asks. If there is a newer one, it downloads the setup program, compares it with the checksum, and runs it without a window, with your rights.
+An installed Task Recorder asks GitHub every six hours for the number of the latest release. Like any website, GitHub sees your IP address, and the request says which version of Task Recorder asks. If there is a newer one, it downloads the setup program, compares it with the checksum, and runs it without a window, with your rights. **Check for updates** in the settings asks at once, also if automatic updates are off.
 
-- **Turn it off** in the setup program, under **Alerts and settings**, or with `-Updates Off` for `install.ps1`. Then it asks nothing. The portable copy never does.
+- **Turn it off** in the setup program, under **Alerts and settings**, or with `-Updates Off` for `install.ps1`. Then it asks nothing by itself. The portable copy never does.
 - **Whoever can publish a release here can run code on your PC**, as with every program that updates itself. The connection is encrypted, and the checksum finds damage, but neither would help against someone who has taken over the repository. If that is too much trust for you, turn updates off and check each release with `gh attestation verify`.
 - **It never goes back** to an older version. If a new version does not start, the setup program puts the old one back, which goes on recording. It tries that version again after a day.
 
@@ -53,6 +53,7 @@ Being root inside WSL is nothing new for a program that runs as you: anyone who 
 - **The agent** is inside the recorder's own file and reaches WSL through a pipe. It is never read from a file on the Windows side, which another program could have replaced. It is written to `/run`, which belongs to root and is in memory, and deletes itself as soon as it runs. It opens no port.
 - **The network helper** writes no files and takes no commands. It counts bytes by process, reports them, and ends with the recorder. Granting it trusts `TaskRecorderBackground.exe`, so keep the program in a folder that only you can change.
 - **Stopping programs** always takes two steps. The first lists the processes, the second names exactly those. A process is identified by its number *and* start time, through a handle that keeps the number from being reused in between.
+- **Changing the priority or affinity** goes by number and start time too, and leaves alone what Windows, WSL and Task Recorder need.
 
 ## The local API
 

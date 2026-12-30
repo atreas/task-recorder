@@ -2,10 +2,10 @@
   x:Class="TaskRecorder.Dialogs.SettingsDialog"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:c="clr-namespace:TaskRecorder.Controls"
   xmlns:t="clr-namespace:TaskRecorder.Theme"
   Title="Alerts and settings"
-  Width="530"
-  SizeToContent="Height"
+  SizeToContent="WidthAndHeight"
   Style="{StaticResource Dialog}"
   WindowStartupLocation="CenterOwner"
 >
@@ -16,85 +16,128 @@
       <Setter Property="Padding" Value="4,3" />
     </Style>
   </Window.Resources>
-  <StackPanel Margin="20">
-    <Grid>
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-      </Grid.RowDefinitions>
-      <CheckBox x:Name="WarnFree" VerticalAlignment="Center" Content="Warn me when WSL has less memory left than" />
-      <TextBox
-        x:Name="WarnFreeGB"
-        Grid.Column="1"
-        AutomationProperties.Name="Memory left in WSL for a warning, in gigabytes"
-        Style="{StaticResource Amount}"
-      />
-      <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="GB" />
-
-      <CheckBox x:Name="WarnGrowth" Grid.Row="1" VerticalAlignment="Center" Content="Warn me when one owner grows, within 10 minutes, by" />
-      <TextBox
-        x:Name="WarnGrowthGB"
-        Grid.Row="1"
-        Grid.Column="1"
-        AutomationProperties.Name="Growth for a warning, in gigabytes"
-        Style="{StaticResource Amount}"
-      />
-      <TextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="GB" />
-
-      <CheckBox x:Name="Guard" Grid.Row="2" VerticalAlignment="Center" Content="Stop Chrome inside WSL when WSL has less left than" />
-      <TextBox
-        x:Name="GuardGB"
-        Grid.Row="2"
-        Grid.Column="1"
-        AutomationProperties.Name="Memory left in WSL for stopping Chrome, in gigabytes"
-        Style="{StaticResource Amount}"
-      />
-      <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="GB" />
-
-      <TextBlock Grid.Row="3" Margin="0,12,0,0" VerticalAlignment="Center" Text="Network speed that counts as 100%" />
-      <TextBox
-        x:Name="NetworkMbps"
-        Grid.Row="3"
-        Grid.Column="1"
-        Margin="12,15,12,3"
-        AutomationProperties.Name="Network speed that counts as 100%, in megabits per second"
-        Style="{StaticResource Amount}"
-      />
-      <TextBlock Grid.Row="3" Grid.Column="2" Margin="0,12,0,0" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="Mb/s" />
-    </Grid>
-    <CheckBox x:Name="Autostart" Margin="0,14,0,0" Content="Start recording when I sign in to Windows" />
-    <CheckBox x:Name="Updates" Margin="0,8,0,0" Content="Install updates automatically" />
-    <StackPanel x:Name="Tracing">
-      <Button x:Name="TraceButton" Margin="0,16,0,4" HorizontalAlignment="Left" Content="Show network per Windows app…" />
+  <DockPanel Width="520" Margin="20,16,0,16" LayoutTransform="{DynamicResource Magnified}">
+    <StackPanel Margin="0,0,20,0" DockPanel.Dock="Bottom">
       <TextBlock
-        x:Name="TraceText"
-        AutomationProperties.LiveSetting="Polite"
-        Style="{StaticResource DimText}"
+        x:Name="Problem"
+        Margin="0,14,0,0"
+        AutomationProperties.LiveSetting="Assertive"
+        Foreground="{x:Static t:Palette.DangerInk}"
         TextWrapping="Wrap"
-        Text="Windows only reveals this to an administrator, so it will ask for permission. It lasts until the recorder next restarts."
+        Visibility="Collapsed"
       />
+      <DockPanel Margin="0,18,0,0">
+        <TextBlock x:Name="Version" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Style="{StaticResource DimText}" />
+        <Button x:Name="UpdateButton" Margin="10,0,0,0" Padding="9,3,9,4" VerticalAlignment="Center" Content="Check for updates" />
+        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+          <Button Content="Cancel" IsCancel="True" />
+          <Button x:Name="SaveButton" Margin="8,0,0,0" Content="Save" IsDefault="True" Style="{StaticResource PrimaryButton}" />
+        </StackPanel>
+      </DockPanel>
     </StackPanel>
-    <TextBlock
-      x:Name="Problem"
-      Margin="0,14,0,0"
-      AutomationProperties.LiveSetting="Assertive"
-      Foreground="{x:Static t:Palette.DangerInk}"
-      TextWrapping="Wrap"
-      Visibility="Collapsed"
-    />
-    <DockPanel Margin="0,18,0,0">
-      <TextBlock x:Name="Version" VerticalAlignment="Center" Style="{StaticResource DimText}" />
-      <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-        <Button Content="Cancel" IsCancel="True" />
-        <Button x:Name="SaveButton" Margin="8,0,0,0" Content="Save" IsDefault="True" Style="{StaticResource PrimaryButton}" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="0,0,20,0">
+        <TextBlock Style="{StaticResource SectionTitle}" Text="Alerts" />
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <CheckBox x:Name="WarnFree" VerticalAlignment="Center" Content="Warn me when WSL has less memory left than" />
+          <TextBox
+            x:Name="WarnFreeGB"
+            Grid.Column="1"
+            AutomationProperties.Name="Memory left in WSL for a warning, in gigabytes"
+            Style="{StaticResource Amount}"
+          />
+          <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="GB" />
+
+          <CheckBox
+            x:Name="WarnGrowth"
+            Grid.Row="1"
+            VerticalAlignment="Center"
+            Content="Warn me when one owner grows, within 10 minutes, by"
+          />
+          <TextBox
+            x:Name="WarnGrowthGB"
+            Grid.Row="1"
+            Grid.Column="1"
+            AutomationProperties.Name="Growth for a warning, in gigabytes"
+            Style="{StaticResource Amount}"
+          />
+          <TextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="GB" />
+
+          <CheckBox x:Name="Guard" Grid.Row="2" VerticalAlignment="Center" Content="Stop Chrome inside WSL when WSL has less left than" />
+          <TextBox
+            x:Name="GuardGB"
+            Grid.Row="2"
+            Grid.Column="1"
+            AutomationProperties.Name="Memory left in WSL for stopping Chrome, in gigabytes"
+            Style="{StaticResource Amount}"
+          />
+          <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="GB" />
+        </Grid>
+        <TextBlock Margin="0,20,0,6" Style="{StaticResource SectionTitle}" Text="Recording" />
+        <CheckBox x:Name="Autostart" Content="Start recording when I sign in to Windows" />
+        <CheckBox x:Name="Updates" Margin="0,8,0,0" Content="Install updates automatically" />
+        <DockPanel Margin="0,6,0,0">
+          <TextBlock VerticalAlignment="Center" DockPanel.Dock="Right" Style="{StaticResource DimText}" Text="Mb/s" />
+          <TextBox
+            x:Name="NetworkMbps"
+            AutomationProperties.Name="Network speed that counts as 100%, in megabits per second"
+            DockPanel.Dock="Right"
+            Style="{StaticResource Amount}"
+          />
+          <TextBlock VerticalAlignment="Center" Text="Network speed that counts as 100%" />
+        </DockPanel>
+        <StackPanel x:Name="Tracing">
+          <Button x:Name="TraceButton" Margin="0,8,0,4" HorizontalAlignment="Left" Content="Show network per Windows app…" />
+          <TextBlock
+            x:Name="TraceText"
+            AutomationProperties.LiveSetting="Polite"
+            Style="{StaticResource DimText}"
+            TextWrapping="Wrap"
+            Text="Windows only reveals this to an administrator, so it will ask for permission. It lasts until the recorder next restarts."
+          />
+        </StackPanel>
+        <TextBlock Margin="0,20,0,6" Style="{StaticResource SectionTitle}" Text="Appearance" />
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="150" />
+            <ColumnDefinition />
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock VerticalAlignment="Center" Text="Graph" />
+          <c:ChoiceBar x:Name="LineStyles" Grid.Column="1" AutomationProperties.Name="Style of the graph" />
+          <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Line thickness" />
+          <c:ChoiceBar x:Name="LineWidths" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" AutomationProperties.Name="Line thickness" />
+          <CheckBox x:Name="Filled" Grid.Row="2" Grid.Column="1" Margin="0,10,0,0" Content="Fill the area below the lines" />
+          <TextBlock Grid.Row="3" Margin="0,10,0,0" VerticalAlignment="Center" Text="Size of everything" />
+          <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,10,0,0" Orientation="Horizontal">
+            <Button x:Name="SmallerButton" Width="30" Padding="0,3,0,5" AutomationProperties.Name="Smaller" Content="−" />
+            <TextBlock
+              x:Name="ScaleText"
+              Width="52"
+              VerticalAlignment="Center"
+              AutomationProperties.LiveSetting="Polite"
+              TextAlignment="Center"
+            />
+            <Button x:Name="LargerButton" Width="30" Padding="0,3,0,5" AutomationProperties.Name="Larger" Content="+" />
+            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource DimText}" Text="or Ctrl and the mouse wheel" />
+          </StackPanel>
+        </Grid>
       </StackPanel>
-    </DockPanel>
-  </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
 </Window>

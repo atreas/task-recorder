@@ -30,6 +30,9 @@ public static class Palette
     public static readonly SolidColorBrush SelectedEdge = Solid(0x4F8CCB);
     public static readonly SolidColorBrush Focus = Solid(0x84B9F3);
 
+    public static readonly SolidColorBrush Paused = Solid(0x4A3A14);
+    public static readonly SolidColorBrush PausedEdge = Solid(0xE0A92E);
+
     public static readonly SolidColorBrush Danger = Solid(0xEB6263);
     public static readonly SolidColorBrush DangerInk = Solid(0xF3A3A3);
 

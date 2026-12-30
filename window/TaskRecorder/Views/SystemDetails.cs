@@ -69,11 +69,14 @@ public sealed class SystemDetails : Grid
             row.Height = new GridLength(HeadingHeight + LineHeight * (row == RowDefinitions[last] ? forGpu : forOthers), GridUnitType.Star);
         }
         var facts = new SystemFacts(scene);
-        foreach (Metric metric in Metrics.All)
+        foreach (Metric metric in Metrics.All.Where(m => m != Metric.Gpu))
         {
-            tables[(int)metric].Show([.. facts.For(metric).Take(metric == Metric.Gpu ? forGpu : forOthers)]);
+            tables[(int)metric].Show([.. facts.For(metric).Take(forOthers)]);
         }
-        cards.Show([.. facts.Gpus().Take(forGpu)]);
+        Fact[] gpu = [.. facts.For(Metric.Gpu).Take(forGpu)];
+        Fact[] each = [.. facts.Gpus().Take(forGpu)]; // only known for the present
+        cards.Show(each.Length > 0 ? each : gpu);
+        tables[(int)Metric.Gpu].Show(each.Length > 0 ? gpu : []);
     }
 
     private void Add(FrameworkElement heading, FactTable table, int row, int column)

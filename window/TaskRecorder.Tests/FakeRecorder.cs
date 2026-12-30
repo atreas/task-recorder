@@ -42,6 +42,11 @@ internal sealed class FakeRecorder : IRecorder
 
     public Func<StopRequest, StopAnswer> Stop { get; set; } = _ => new StopAnswer();
 
+    public Func<TuneRequest, TuneAnswer> Tune { get; set; } = _ => new TuneAnswer();
+
+    /// <summary>The version of a newer release, if there is one.</summary>
+    public string? Newer { get; set; }
+
     public List<SettingsChange> Changes { get; } = [];
 
     /// <summary>The end of the newest tick.</summary>
@@ -162,6 +167,24 @@ internal sealed class FakeRecorder : IRecorder
     {
         Answer("stop");
         return Task.FromResult(Stop(request));
+    }
+
+    public Task<TuneAnswer> TuneAsync(TuneRequest request)
+    {
+        Answer("tune");
+        return Task.FromResult(Tune(request));
+    }
+
+    public Task<string?> LookForUpdateAsync()
+    {
+        Answer("look for update");
+        return Task.FromResult(Newer);
+    }
+
+    public Task UpdateAsync()
+    {
+        Answer("update");
+        return Task.CompletedTask;
     }
 
     private void Answer(string request)

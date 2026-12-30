@@ -28,7 +28,7 @@ public partial class AppList : UserControl
         InitializeComponent();
         rows = new RowList(List);
         rows.Selected += (_, row) => Chosen?.Invoke(this, row.Key);
-        RowMenu.AddTo(List, row => StopAsked?.Invoke(this, row.Key));
+        RowMenu.AddTo(List, key => TargetOf?.Invoke(key));
         List.PreviewMouseLeftButtonDown += LetGoOfChosen;
         List.SizeChanged += (_, _) => FitNameColumn();
 
@@ -50,9 +50,10 @@ public partial class AppList : UserControl
 
     public event EventHandler<Metric>? SortAsked;
 
-    public event EventHandler<string>? StopAsked;
-
     public event EventHandler? FilterChanged;
+
+    /// <summary>Returns what the row with a key stands for, for its menu.</summary>
+    public Func<string, Target>? TargetOf { get; set; }
 
     public GroupFilter Filter { get; private set; } = new("");
 

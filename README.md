@@ -38,12 +38,14 @@ The guide has [everything that gets a marker](docs/guide.md#looking-back) and [t
 - **Says whose they are.** Processes are grouped by what started them: an app, a project folder, a Docker container, a Claude Code session with its title. "Node.js, 14 times" becomes three projects you know.
 - **Adds up.** What no process accounts for, such as the kernel, the file cache and memory that WSL holds without using it, has rows of its own instead of going missing.
 - **Shows the present too**, second by second: the whole PC, one app, one process, or each thread of the processor. Five small bars in the notification area show CPU, memory, disk, network and GPU all the time.
+- **Does what you know from Task Manager.** Right-click an app or a process to stop it, to set its priority or affinity, or to open its folder and properties. That works inside WSL too.
+- **Fits in a corner.** The compact window has only the graph and the numbers, and can stay in front of everything else. **Ctrl** and the mouse wheel make everything larger or smaller.
 - **Can step in.** If you turn it on, it stops test browsers inside WSL when memory is almost gone, before Linux picks a victim itself.
 - **Stays out of the way.** With the window closed, everything together takes about 1% of one core and 70 MB of memory. [How it was measured](docs/performance.md).
 
-| Everything, live | Each thread |
-|---|---|
-| ![Live view](docs/images/overview.png) | ![Threads](docs/images/threads.png) |
+| Everything, live | Each thread | Compact |
+|---|---|---|
+| ![Live view](docs/images/overview.png) | ![Threads](docs/images/threads.png) | ![Compact window](docs/images/compact.png) |
 
 ## Install
 
@@ -67,7 +69,7 @@ Install https://github.com/atreas/task-recorder
 
 None of them needs administrator rights. Recording starts right away, and from then on whenever you sign in, unless you turn that off in the setup program or later under **Alerts and settings**. Click the five small bars in the notification area to open the window. Windows may hide them behind the **^** arrow; drag them onto the taskbar to keep them in sight.
 
-**Updates** install themselves: Task Recorder looks for a new version every six hours, and installs it without a window while its own is closed. Your history and settings stay. You can turn that off in the setup program or under **Alerts and settings**, and update by installing it again. To **remove** it, use **Settings > Apps** in Windows.
+**Updates** install themselves: Task Recorder looks for a new version every six hours, and installs it without a window as soon as its own is closed. **Update now** does it at once. Your history and settings stay. You can turn that off in the setup program or under **Alerts and settings**, and update by installing it again. To **remove** it, use **Settings > Apps** in Windows.
 
 **Just looking?** Unpack the [portable zip](https://github.com/atreas/task-recorder/releases/latest/download/TaskRecorder-Portable.zip) and run `TaskRecorder.exe --demo`. That shows a made-up PC with a day of history, and does not record yours. The same zip runs without installing anything.
 
@@ -84,7 +86,7 @@ You do not have to take our word for what is inside. GitHub builds every release
 
 It sees every command line on your PC, so it is fair to ask.
 
-- **Nothing leaves your PC.** There is no account and no telemetry. The one thing it asks the internet is whether GitHub has a new version, and you can turn that off.
+- **Nothing leaves your PC.** There is no account and no telemetry. The one thing it asks the internet by itself is whether GitHub has a new version, and you can turn that off. **Search online**, in the menu of a row, opens your browser with the name of that program's file.
 - **It does not run as administrator.** One optional feature, network use per Windows app, asks for that, for a small helper that only counts bytes.
 - **It runs as root inside WSL**, because only root can see the processes of every user there.
 - **Passwords and tokens in command lines are removed** before anything is saved, as far as they can be recognized.

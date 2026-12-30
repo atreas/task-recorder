@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Windows;
 using TaskRecorder.Model;
 
 namespace TaskRecorder;
@@ -36,6 +37,29 @@ public sealed class Look
     [DataMember(Name = "maximized")]
     public bool Maximized { get; set; }
 
+    /// <summary>The part of the window that the list gets, from 0 to 1, or null for the usual one.</summary>
+    [DataMember(Name = "listShare")]
+    public double? ListShare { get; set; }
+
+    /// <summary>The part that the graph gets from what is next to the list.</summary>
+    [DataMember(Name = "graphShare")]
+    public double? GraphShare { get; set; }
+
+    /// <summary>Whether there is only the graph, in a small window.</summary>
+    [DataMember(Name = "compact")]
+    public bool Compact { get; set; }
+
+    /// <summary>Whether that small window stays in front of all others.</summary>
+    [DataMember(Name = "onTop")]
+    public bool OnTop { get; set; }
+
+    /// <summary>Where the small window was, or null.</summary>
+    [DataMember(Name = "compactPlace")]
+    public Rect? CompactPlace { get; set; }
+
+    [DataMember(Name = "appearance")]
+    public Appearance Appearance { get; set; } = new();
+
     public static Look Load(string folder)
     {
         string path = Path.Combine(folder, "window.json");
@@ -51,6 +75,7 @@ public sealed class Look
         }
         look ??= new Look();
         look.path = path;
+        look.Appearance = (look.Appearance ?? new Appearance()).Checked(); // not in files of older versions
         look.Range = Math.Max(0, Math.Min(TimeRange.All.Count - 1, look.Range));
         return look;
     }
